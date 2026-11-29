@@ -49,14 +49,31 @@ def submit(repo, site, assignment, receipt, checkpoint, persist=lambda value: No
     repo.assert_owner()
     page = site.page(year, day)
     final = finale(year, day, part)
+    compare_only = assignment.get("mode") == "compare_only"
     if not final:
         if not receipt or any(receipt.get(k) != assignment[k] for k in ("year", "day", "part")):
             raise Blocked("Missing/mismatched publication receipt")
         repo.validate_receipt(receipt)
+        if compare_only:
+            # Historical manual solves are already accepted on AoC. Never
+            # submit again: compare the freshly published answer to the
+            # authoritative page answer and let the CTO record acceptance.
+            if page["complete"] < part or len(page["answers"]) < part:
+                raise Blocked("Accepted site answer unavailable for comparison")
+            if page["answers"][part - 1] != receipt["answer"]:
+                return {"outcome": "rejected", "kind": "compare_only",
+                    "reason": "Computed answer does not match accepted site answer",
+                    "receipt": receipt, "site": evidence(page)}
+            return {"outcome": "accepted", "kind": "compare_only",
+                "receipt": receipt, "site": evidence(page)}
         if page["complete"] >= part:
             if len(page["answers"]) < part or page["answers"][part - 1] != receipt["answer"]:
                 raise Blocked("Accepted site answer and publication disagree")
             return {"outcome": "accepted", "receipt": receipt, "site": evidence(page)}
+    elif compare_only:
+        if page["complete"] >= 2:
+            return {"outcome": "accepted", "kind": "finale", "site": evidence(page)}
+        raise Blocked("Finale completion missing; compare-only cannot post")
     elif page["complete"] >= 2:
         return {"outcome": "accepted", "kind": "finale", "site": evidence(page)}
 

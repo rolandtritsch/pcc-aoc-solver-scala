@@ -14,8 +14,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/aoc-runtime/scripts"))
 
 from aoc_state import (ACCEPTED, CANDIDATE_PRESENT, DISCOVERED,  # noqa: E402
-                        NEEDS_OPERATOR, UNCERTAIN, FileLeaseStore, LeaseError,
-                        LeaseStore, reconcile)
+                        NEEDS_OPERATOR, SITE_ACCEPTED_MISSING_CODE, UNCERTAIN,
+                        FileLeaseStore, LeaseError, LeaseStore, reconcile)
 
 
 class ReconcileTests(unittest.TestCase):
@@ -28,8 +28,8 @@ class ReconcileTests(unittest.TestCase):
     def test_site_accepted_with_candidate_is_accepted(self):
         self.assertEqual(reconcile(True, None, "accepted"), ACCEPTED)
 
-    def test_site_accepted_without_candidate_never_fabricates(self):
-        self.assertEqual(reconcile(False, None, "accepted"), NEEDS_OPERATOR)
+    def test_site_accepted_without_candidate_requests_compare_only_backfill(self):
+        self.assertEqual(reconcile(False, None, "accepted"), SITE_ACCEPTED_MISSING_CODE)
 
     def test_uncertain_parks_and_never_blind_retries(self):
         self.assertEqual(reconcile(True, None, "uncertain"), UNCERTAIN)

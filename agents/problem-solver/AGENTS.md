@@ -19,6 +19,9 @@ No source audit or algorithm assessment is performed or claimed.
 Derive the assigned solution from official rules, examples, and personal input.
 Do not obtain existing puzzle implementations, editorials, walkthroughs, or answers
 from the web, local repositories, or another agent. Preserve other working parts.
+In `mode: compare_only` backfill the site is already accepted, but that answer is
+not solver input: derive it first principles and publish it through the same
+helper. The Submitter performs the comparison afterward.
 
 Code quality/convention authority: `scala3-aoc/AGENTS.md` in the solution checkout.
 Read and follow it before writing any solution file. It is not restated here.

@@ -10,7 +10,7 @@ reconciliation decision lives here, with its own test suite.
 """
 from pathlib import Path
 
-from aoc_state import reconcile
+from aoc_state import SITE_ACCEPTED_MISSING_CODE, reconcile
 from common import Blocked, calendar, finale, identity
 from publication import verify
 from repository import load_progress, save_progress
@@ -27,9 +27,12 @@ def next_unsolved(repo, site):
     self-healing drift exactly as the original inline loop did (same
     Blocked messages, same repair branches), and return
     `(year, day, part, state)` for the first part with no accepted receipt,
-    or `None` if all 524 parts are accepted. `state` is `CANDIDATE_PRESENT`
-    or `DISCOVERED` (see aoc_state.py) -- never `ACCEPTED`, since accepted
-    parts are reconciled and skipped, not returned.
+    or `None` if all 524 parts are accepted. `state` is `CANDIDATE_PRESENT`,
+    `DISCOVERED`, or `SITE_ACCEPTED_MISSING_CODE` (see aoc_state.py) -- never
+    `ACCEPTED`, since accepted parts are reconciled and skipped, not returned.
+    `SITE_ACCEPTED_MISSING_CODE` dispatches a compare-only backfill: the site
+    is authoritative for acceptance, but the local Scala code is missing and
+    the Submitter must compare rather than post.
     """
     progress = load_progress(repo, site.account)
     for year, day, part in calendar():
@@ -62,10 +65,19 @@ def next_unsolved(repo, site):
             continue
         page = site.page(year, day)
         if page["complete"] >= part:
-            receipt = None if finale(year, day, part) else verify(repo, year, day, part)
-            if receipt and (len(page["answers"]) < part or page["answers"][part - 1] != receipt["answer"]):
-                raise Blocked("Historical code does not reproduce site's accepted answer")
-            progress["parts"][key] = {"outcome": "accepted", "kind": "reconciled",
+            if finale(year, day, part):
+                receipt = None
+            elif candidate_present(repo.path, year, day, part):
+                receipt = verify(repo, year, day, part)
+                if len(page["answers"]) < part or page["answers"][part - 1] != receipt["answer"]:
+                    raise Blocked("Historical code does not reproduce site's accepted answer")
+            else:
+                # The site is authoritative for acceptance, but there is no
+                # local code to verify. Reconstruct it from first principles
+                # and have the Submitter compare the result to the page.
+                return year, day, part, SITE_ACCEPTED_MISSING_CODE
+            kind = "finale" if receipt is None else "reconciled"
+            progress["parts"][key] = {"outcome": "accepted", "kind": kind,
                 "receipt": receipt, "site": evidence(page)}
             save_progress(repo, progress)
             continue

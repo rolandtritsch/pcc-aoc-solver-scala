@@ -11,7 +11,9 @@ Do not obtain existing puzzle implementations, editorials, walkthroughs, or answ
 from the web, local repositories, or another agent. Preserve other working parts.
 Solve only the assigned part, even if you recognize the puzzle from training:
 publishing a `PartN.scala` file for an `N` beyond the assigned part is rejected,
-since that part has not actually been gathered or assigned yet.
+since that part has not actually been gathered or assigned yet. In compare-only
+backfill, an accepted answer on the AoC page is still off-limits as solver input;
+derive the code normally and let the Submitter compare afterward.
 
 Code quality/convention authority: `scala3-aoc/AGENTS.md` in the solution checkout.
 This skill does not restate it — read it before writing any solution file.

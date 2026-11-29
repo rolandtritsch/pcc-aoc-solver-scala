@@ -24,7 +24,11 @@ class ProgressIntegrityTests(unittest.TestCase):
     def test_only_sanctioned_code_writes_progress_json(self):
         offenders = []
         for path in ROOT.rglob("*.py"):
-            rel = str(path.relative_to(ROOT))
+            relative = path.relative_to(ROOT)
+            rel = str(relative)
+            # Hidden worktrees are local scratch copies, not package sources.
+            if any(part.startswith(".") for part in relative.parts[:-1]):
+                continue
             if rel.startswith("tests/") or rel in ALLOWED_WRITERS:
                 continue
             text = path.read_text()

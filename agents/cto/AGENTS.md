@@ -20,6 +20,12 @@ Every tick: acquire a fenced lease, call `aoc_state.reconcile()` against fresh r
 effect is verified. Never advance state from memory of a prior tick. On
 `REPAIR_REQUIRED`, run `aoc_repair.repair()` before any other action.
 
+`SITE_ACCEPTED_MISSING_CODE` means AoC has already accepted the part but the
+Scala code is absent. This is compare-only backfill, not an operator block:
+authorize Gatherer/Solver normally, and require the Submitter to compare the
+published answer to the authenticated page without POSTing again. Never put
+an accepted answer in an assignment; the Solver must derive it independently.
+
 The CTO alone assigns stages and authorizes one day. Helpers persist results and
 notify its control task. Never create downstream issues, advance progress, change
 schedules, or deploy code outside the reconcile loop. Do not inspect existing

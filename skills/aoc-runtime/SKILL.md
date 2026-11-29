@@ -10,6 +10,9 @@ solution checkout from Paperclip's dispatch directory.
 
 Solver publication: `python3 "$AOC_RUNTIME_DIR/scripts/entry.py" publish
 --answer ANSWER --files YEAR/path ...`. Only the CTO assigns downstream work.
-Failures remain on the assigned stage with an explicit unblock action.
+An assignment with `mode: compare_only` backfills code for an already-accepted
+part; the Submitter compares the published answer to the authenticated page and
+never submits a second time. Failures remain on the assigned stage with an
+explicit unblock action.
 
 Do not change these imported files in a run. Operators publish another release.

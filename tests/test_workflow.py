@@ -8,6 +8,7 @@ import tempfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/aoc-runtime/scripts"))
+from aoc_state import SITE_ACCEPTED_MISSING_CODE  # noqa: E402
 from common import Blocked, lock
 from workflow import BLOCKED_RETRY_LIMIT, Controller, assignment, complete_stage, stage_notifier
 
@@ -308,15 +309,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(assignment(self.child("gather", attempt=1))["attempt"], 1)
         self.assertEqual(self.api.docs[control_id, "rejections"], {"1": ["42"]})
 
-    def test_site_accepted_without_repo_code_requires_operator(self):
-        site = type("Site", (), {"account": "account",
-            "page": lambda *a: {"complete": 1, "answers": ["42"]}})()
-        controller = Controller(self.api, self.repo, site, "company", "generation", "CTO")
-        with patch("aoc_repair.calendar", return_value=[(2015, 1, 1)]), \
-                patch("aoc_repair.load_progress", return_value={"parts": {}}), \
-                patch("aoc_repair.verify", side_effect=Blocked("no code to reproduce the answer")):
-            with self.assertRaises(Blocked):
-                controller.select("daily", authorize=True)
+    def test_site_accepted_without_repo_code_dispatches_compare_only_backfill(self):
+        with patch("workflow.next_unsolved",
+                return_value=(2017, 1, 1, SITE_ACCEPTED_MISSING_CODE)):
+            result = self.controller.select("daily", authorize=True)
+        self.assertEqual(result["stage"], "gather")
+        child = self.child("gather")
+        spec = assignment(child)
+        self.assertEqual(spec["mode"], "compare_only")
+        self.assertNotIn("answers", spec)
+        self.assertNotIn("expectedAnswer", spec)
+        control_id = child["parentId"]
+        control_spec = assignment(self.api.rows[control_id])
+        self.assertEqual(control_spec["mode"], "compare_only")
+        self.assertEqual(self.api.docs[control_id, "state"]["mode"], "compare_only")
+        self.assertNotIn("start", self.api.docs[control_id, "state"])
 
     def test_site_accepted_with_wrong_candidate_answer_raises_blocked(self):
         site = type("Site", (), {"account": "account",
@@ -327,6 +334,7 @@ class WorkflowTests(unittest.TestCase):
             "formatting": "passed", "tests": "passed", "runner": "passed", "verifiedAt": "now"}
         with patch("aoc_repair.calendar", return_value=[(2015, 1, 1)]), \
                 patch("aoc_repair.load_progress", return_value={"parts": {}}), \
+                patch("aoc_repair.candidate_present", return_value=True), \
                 patch("aoc_repair.verify", return_value=wrong_receipt):
             with self.assertRaises(Blocked):
                 controller.select("daily", authorize=True)

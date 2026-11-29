@@ -22,3 +22,7 @@ input for both parts. Block on locked statements or invalid input/account eviden
 A finale part has no computational work: the launcher records the statement,
 reuses the cached input, and leaves the site's hidden-only completion control to
 the Submitter.
+
+In `mode: compare_only` backfill, the page may already be accepted. Gather the
+same official material only; never copy acceptance text or answers into solver
+material. The assignment never contains the accepted answer.

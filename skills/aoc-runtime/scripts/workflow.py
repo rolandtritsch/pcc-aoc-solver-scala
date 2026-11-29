@@ -4,7 +4,7 @@ import os
 from contextlib import contextmanager
 
 from aoc_repair import next_unsolved
-from aoc_state import CANDIDATE_PRESENT
+from aoc_state import CANDIDATE_PRESENT, SITE_ACCEPTED_MISSING_CODE
 from common import Blocked, digest, finale, identity, now
 from publication import verify
 from repository import load_progress, save_progress
@@ -78,8 +78,14 @@ class Controller:
         spec = {"schema": "aoc-task-v1", "generation": self.generation,
             "authorization": source, "year": year, "day": day, "part": part,
             "stage": "control", "attempt": 0}
-        control = self.create(spec, self.agent, status="backlog")
         state = {"part": part, "attempt": 0}
+        if candidate_state == SITE_ACCEPTED_MISSING_CODE:
+            # Site already accepted this part; backfill the missing Scala code
+            # and compare the computed answer later. Never put the accepted
+            # answer in the assignment: the Solver must not see it.
+            spec["mode"] = "compare_only"
+            state["mode"] = "compare_only"
+        control = self.create(spec, self.agent, status="backlog")
         if candidate_state == CANDIDATE_PRESENT:
             try:
                 receipt = verify(self.repo, year, day, part)

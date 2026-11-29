@@ -78,8 +78,13 @@ can't advance state.
 **States:** `DISCOVERED`, `REPAIR_REQUIRED`, `REPAIRING`, `UNSOLVED`,
 `CANDIDATE_PRESENT`, `LOCAL_VERIFIED`, `LEASED`, `GATHERING`/`SOLVING`/
 `PUBLISHING`, `SUBMITTING`, `UNCERTAIN`, `ACCEPTED` (terminal), `REJECTED`,
-`RATE_LIMITED`, `BLOCKED`, `NEEDS_OPERATOR`, `SUPERSEDED`. Finale parts skip
-solve/submit transitions.
+`RATE_LIMITED`, `BLOCKED`, `NEEDS_OPERATOR`, `SITE_ACCEPTED_MISSING_CODE`,
+`SUPERSEDED`. Finale parts skip solve/submit transitions.
+
+`SITE_ACCEPTED_MISSING_CODE` is the historical-manual-solve case: the site is
+authoritative for acceptance, but the repository has no code. It routes through
+the normal gather/solve stages and then a compare-only Submitter; no accepted
+answer is placed in an assignment, and no second POST is attempted.
 
 **Riskiest transitions** (the rest follow the obvious pattern):
 

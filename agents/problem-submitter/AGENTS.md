@@ -24,3 +24,9 @@ authenticated site's actual supported interaction: a server-rendered hidden-only
 POST form. Post its fields verbatim, including any hidden answer, and never
 substitute a computed answer. Acceptance completes this stage; the CTO's
 reconcile loop records the receipt and authorizes part2.
+
+In `mode: compare_only`, the helper must not POST at all. It re-reads the
+authenticated page and compares the published answer with the site's already
+accepted answer. A match is recorded as `compare_only` acceptance; a mismatch is
+a rejected solve for the CTO to retry. Finale compare-only parts still require
+only a confirmed site completion, never a new submission.

@@ -26,6 +26,7 @@ ACCEPTED = "ACCEPTED"
 CANDIDATE_PRESENT = "CANDIDATE_PRESENT"
 DISCOVERED = "DISCOVERED"
 NEEDS_OPERATOR = "NEEDS_OPERATOR"
+SITE_ACCEPTED_MISSING_CODE = "SITE_ACCEPTED_MISSING_CODE"
 UNCERTAIN = "UNCERTAIN"
 
 
@@ -36,11 +37,14 @@ def reconcile(candidate_present, receipt, site_status=None):
 
     Never fabricates ACCEPTED without either a trusted receipt or fresh site
     confirmation, and never resolves UNCERTAIN except via a later site query.
+    A site-accepted part with no local candidate is backfill work, not an
+    operator block: the CTO dispatches a compare-only completion that never
+    posts to AoC again.
     """
     if receipt is not None and receipt.get("outcome") == "accepted":
         return ACCEPTED
     if site_status == "accepted":
-        return ACCEPTED if candidate_present else NEEDS_OPERATOR
+        return ACCEPTED if candidate_present else SITE_ACCEPTED_MISSING_CODE
     if site_status == "uncertain":
         return UNCERTAIN
     return CANDIDATE_PRESENT if candidate_present else DISCOVERED

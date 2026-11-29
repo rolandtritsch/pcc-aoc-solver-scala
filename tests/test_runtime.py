@@ -472,6 +472,30 @@ class SubmissionTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "accepted")
         self.assertEqual(site.posts, 0)
 
+    def test_compare_only_match_never_posts_or_checkpoints(self):
+        def forbidden_fetch(*args, **kwargs):
+            raise AssertionError("compare-only submission must not POST")
+        site = type("Site", (), {
+            "page": lambda *a: {"account": "account", "complete": 1,
+                "answers": ["42"], "observedAt": "now"},
+            "fetch": forbidden_fetch})()
+        spec = {**self.spec, "mode": "compare_only"}
+        result = submit(FakeRepository(), site, spec, self.receipt, self.path)
+        self.assertEqual((result["outcome"], result["kind"]), ("accepted", "compare_only"))
+        self.assertFalse(self.path.exists())
+
+    def test_compare_only_mismatch_is_rejected_without_posting(self):
+        def forbidden_fetch(*args, **kwargs):
+            raise AssertionError("compare-only submission must not POST")
+        site = type("Site", (), {
+            "page": lambda *a: {"account": "account", "complete": 1,
+                "answers": ["99"], "observedAt": "now"},
+            "fetch": forbidden_fetch})()
+        spec = {**self.spec, "mode": "compare_only"}
+        result = submit(FakeRepository(), site, spec, self.receipt, self.path)
+        self.assertEqual((result["outcome"], result["kind"]), ("rejected", "compare_only"))
+        self.assertFalse(self.path.exists())
+
     def test_checkpoint_must_persist_before_post(self):
         site = FakeSite([])
         def fail(value):
