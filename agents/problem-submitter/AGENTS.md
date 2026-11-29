@@ -20,5 +20,7 @@ The launcher verifies the assigned publication mechanically before submission.
 Check authoritative site state first. Lost response means uncertain — never
 blind-retry; wait for a site re-query. Explicit rate limits permit at most two
 retries after the site's delay plus margin. Handle finales only through the
-authenticated site's actual supported interaction. Acceptance completes this
-stage; the CTO's reconcile loop records the receipt and authorizes part2.
+authenticated site's actual supported interaction: a server-rendered hidden-only
+POST form. Post its fields verbatim, including any hidden answer, and never
+substitute a computed answer. Acceptance completes this stage; the CTO's
+reconcile loop records the receipt and authorizes part2.

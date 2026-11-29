@@ -19,3 +19,6 @@ No source audit or algorithm assessment is performed or claimed.
 The launcher gathers official articles and personal input mechanically. It excludes
 account acceptance text and accepted answers from solver material. Reuse cached
 input for both parts. Block on locked statements or invalid input/account evidence.
+A finale part has no computational work: the launcher records the statement,
+reuses the cached input, and leaves the site's hidden-only completion control to
+the Submitter.

@@ -66,6 +66,70 @@ class Page(HTMLParser):
             self.code.append(data)
 
 
+class FinaleForms(HTMLParser):
+    """Collect answer forms without treating visible controls as safe."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.forms = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.current = {"action": attrs.get("action", ""),
+                            "method": attrs.get("method", ""),
+                            "fields": {}, "submit": [], "safe": True}
+            return
+        if self.current is None:
+            return
+        if tag == "input":
+            kind = attrs.get("type", "text").lower()
+            name = attrs.get("name")
+            value = attrs.get("value", "")
+            if kind == "hidden" and name:
+                self.current["fields"][name] = value
+            elif kind == "submit":
+                self.current["submit"].append((name, value))
+            else:
+                self.current["safe"] = False
+        elif tag in ("button", "select", "textarea"):
+            self.current["safe"] = False
+
+    def handle_endtag(self, tag):
+        if tag == "form" and self.current is not None:
+            self.forms.append(self.current)
+            self.current = None
+
+
+def finale_form(html):
+    """Return the site-provided fields of a noncomputational finale form.
+
+    AoC finales are confirmed by clicking a server-rendered control, not by
+    solving anything. Some years render that as a hidden-only POST form (2016
+    includes a hidden ``answer=0``); accepting visible answer controls would
+    turn this into an ordinary submission and is refused.
+    """
+    parser = FinaleForms()
+    parser.feed(html)
+    for form in parser.forms:
+        action = form["action"].split("?", 1)[0]
+        if not form["safe"] or form["method"].lower() != "post":
+            continue
+        if not re.search(r"(?:^|/)answer$", action):
+            continue
+        fields = form["fields"]
+        if fields.get("level") != "2" or set(fields) - {"level", "answer"}:
+            continue
+        if not form["submit"]:
+            continue
+        result = dict(fields)
+        for name, value in form["submit"]:
+            if name:
+                result[name] = value
+        return result
+    return None
+
+
 class Site:
     def __init__(self, session, account):
         self.session, self.account = session, account

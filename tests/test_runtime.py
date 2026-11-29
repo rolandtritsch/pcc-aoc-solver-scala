@@ -18,7 +18,7 @@ import common
 from common import Blocked, calendar, digest, identity, lock, read_json, write_json
 from publication import check_output
 from repository import Repository, load_progress
-from aoc_site import Page, status, verdict
+from aoc_site import Page, finale_form, status, verdict
 from stages import gather, submit
 from workflow import Controller, assignment, complete_stage
 from package import build, payload, validate
@@ -427,6 +427,23 @@ class FakeSite:
         return response
 
 
+class FinaleSite:
+    def __init__(self, form_html):
+        self.form_html, self.complete, self.posts, self.data = form_html, 1, 0, None
+
+    def page(self, year, day):
+        return {"account": "account", "complete": self.complete,
+                "answers": ["192"], "observedAt": "now"}
+
+    def fetch(self, year, day, suffix="", data=None):
+        if data is None:
+            return self.form_html
+        self.posts += 1
+        self.data = data
+        self.complete = 2
+        return "<article>That's the right answer! You are one gold star closer.</article>"
+
+
 class SubmissionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -476,6 +493,32 @@ class SubmissionTests(unittest.TestCase):
         with self.assertRaises(Blocked):
             submit(FakeRepository(), site, self.spec, self.receipt, self.path)
         self.assertEqual(site.posts, 1)
+
+    def test_finale_hidden_form_is_posted_verbatim(self):
+        form = ('<form method="post" action="25/answer">'
+                '<input type="hidden" name="level" value="2"/>'
+                '<input type="hidden" name="answer" value="0"/>'
+                '<p>You have enough stars to <input type="submit" value="[Transmit the Signal]"/>.</p>'
+                '</form>')
+        self.assertEqual(finale_form(form), {"level": "2", "answer": "0"})
+        site = FinaleSite(form)
+        spec = {"year": 2016, "day": 25, "part": 2}
+        result = submit(FakeRepository(), site, spec, None, self.path)
+        self.assertEqual(result["outcome"], "accepted")
+        self.assertEqual(result["kind"], "finale")
+        self.assertEqual(site.posts, 1)
+        self.assertEqual(site.data, b"level=2&answer=0")
+
+    def test_finale_with_visible_answer_is_refused(self):
+        form = ('<form method="post" action="25/answer">'
+                '<input type="hidden" name="level" value="2"/>'
+                '<input type="text" name="answer"/>'
+                '<input type="submit" value="Submit"/></form>')
+        self.assertIsNone(finale_form(form))
+        site = FinaleSite(form)
+        with self.assertRaises(Blocked):
+            submit(FakeRepository(), site, {"year": 2016, "day": 25, "part": 2}, None, self.path)
+        self.assertEqual(site.posts, 0)
 
     def test_mismatched_receipt_prevents_post(self):
         with self.assertRaises(Blocked):

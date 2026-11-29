@@ -4,7 +4,7 @@ from urllib.parse import urlencode
 
 from common import Blocked, finale, identity, now, read_json, write_json
 from publication import verify
-from aoc_site import verdict
+from aoc_site import finale_form, verdict
 
 
 def _scrub(article):
@@ -64,11 +64,14 @@ def submit(repo, site, assignment, receipt, checkpoint, persist=lambda value: No
     if state.get("outcome") in ("intent", "uncertain", "rejected"):
         raise Blocked("Previous submission unresolved/rejected; operator or next authorization required")
     if final:
-        # Only the known noncomputational level=2 form is supported. No numeric answer.
+        # Only the site's own hidden-only level=2 form is supported. Some
+        # years include a server-rendered hidden answer (2016 uses 0); post
+        # the form verbatim rather than inventing a computational answer.
         html = site.fetch(year, day)
-        if page["complete"] != 1 or not ('name="level" value="2"' in html and 'name="answer"' not in html):
+        form = finale_form(html)
+        if page["complete"] != 1 or form is None:
             raise Blocked("Finale prerequisites/interaction need operator inspection")
-        data = urlencode({"level": 2}).encode()
+        data = urlencode(form).encode()
     else:
         if receipt["answer"] in rejected_answers:
             raise Blocked("Previously rejected answer cannot be posted unchanged")
