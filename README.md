@@ -18,6 +18,7 @@ authenticated site acceptance; it does not claim audited independence.
 | 2016 Day 01–12 | Kimi K3.1 Pro (`openrouter/moonshotai/kimi-k3.1-pro`) |
 | 2016 Day 13 (initial attempts) | Particle-1 (`openrouter/particle-ai/particle-1:free`) |
 | 2016 Day 13 onward | ERNIE 5.5 Flash Preview (`openrouter/baidu/ernie-5.5-flash-preview:free`) |
+| 2017 onward | NVIDIA Nemotron 3 Ultra (`openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`) |
 
 ## Architecture
 

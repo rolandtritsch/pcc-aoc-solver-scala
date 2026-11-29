@@ -26,7 +26,7 @@ class CompanyApi:
         self.calls = []
         self.agents = [{"id": key, "name": name, "status": "paused"} for key, name in NAMES.items()]
         self.routine = {"id": "daily", "status": "paused", "triggers": [
-            {"id": "trigger", "enabled": False, "cronExpression": "0 */2 * * *", "timezone": "UTC"}]}
+            {"id": "trigger", "enabled": False, "cronExpression": "0 * * * *", "timezone": "UTC"}]}
         self.environment = {"id": "environment", "driver": "local", "config": {}}
         self.configs = {key: {"configurationRevision": "revision", "defaultEnvironmentId": "old",
             "runtimeConfig": {"heartbeat": {"enabled": False}}, "adapterConfig": {
@@ -261,6 +261,15 @@ class ManifestTest(unittest.TestCase):
         for model in models:
             with self.subTest(model=model):
                 self.assertTrue(model.startswith("openrouter/"), model)
+
+    def test_solver_uses_nemotron_ultra(self):
+        manifest = package.collect(ROOT)[".paperclip.yaml"]
+        solver = manifest.split("  problem-solver:", 1)[1].split("  problem-submitter:", 1)[0]
+        self.assertIn("model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", solver)
+
+    def test_daily_selection_trigger_is_hourly(self):
+        manifest = package.collect(ROOT)[".paperclip.yaml"]
+        self.assertIn("cronExpression: 0 * * * *", manifest)
 
 
 if __name__ == "__main__":
