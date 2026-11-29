@@ -71,6 +71,21 @@ class SiteTests(unittest.TestCase):
         page = status(html(1), digest("Tester"), 1)
         self.assertNotIn("42", "".join(page["articles"]))
 
+    def test_articles_survive_omitted_li_close(self):
+        # AoC 2016 Day 22 part two omits </li> for several nested list items.
+        # The parser must still capture the second article after the depth drift.
+        page_html = (
+            '<div class="user">Tester</div>'
+            '<article><h2>--- Day 1: Puzzle ---</h2><p>Rules</p></article>'
+            '<p>Your puzzle answer was <code>42</code>.</p>'
+            '<article><h2 id="part2">--- Part Two ---</h2>'
+            '<ul><li>one<li>two<li>three</ul></article>'
+            '<p class="day-success">The first half of this puzzle is complete!</p>'
+        )
+        page = status(page_html, digest("Tester"), 1)
+        self.assertEqual(len(page["articles"]), 2)
+        self.assertIn("--- Part Two ---", page["articles"][1])
+
     def test_rate_limit_delay(self):
         outcome, _, delay = verdict('<article>You gave an answer too recently. You have 1m 2s left to wait.</article>')
         self.assertEqual((outcome, delay), ("rate_limited", 67))

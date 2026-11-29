@@ -125,9 +125,13 @@ class Repository:
                     raise Blocked("Unexpected binary file in year template") from None
             if path.name == "aoc0000":
                 path.rename(path.with_name(f"aoc{year}"))
-        from publication import check_tests
-        output = command(target, ["sbt", "--server", "--batch",
-            f"scalafmtAll; scalafixAll --check; compile; testOnly aoc{year}.day00.Day00Test; runMain aoc{year}.Main"])
+        from publication import check_tests, lint_command
+        lint, cleanup = lint_command(target)
+        try:
+            output = command(target, ["sbt", "--server", "--batch",
+                f"scalafmtAll; {lint}compile; testOnly aoc{year}.day00.Day00Test; runMain aoc{year}.Main"])
+        finally:
+            cleanup()
         check_tests(output, 0)
         if "Day00 - part1:" not in output:
             raise Blocked("Year bootstrap did not execute template runner")

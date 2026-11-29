@@ -1,11 +1,13 @@
 import sys
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/aoc-runtime/scripts"))
 from common import Blocked
-from publication import allowed_files, check_output, check_tests, run_checks, _checked_projects
+from publication import (allowed_files, check_output, check_tests, lint_command,
+                         run_checks, _checked_projects)
 
 
 ZIO_DAY = "\x1b[32m+\x1b[0m Day06\n  + sample\n20 tests passed. 0 tests failed. 0 tests ignored.\n[success]"
@@ -14,6 +16,40 @@ ZIO_DAY = "\x1b[32m+\x1b[0m Day06\n  + sample\n20 tests passed. 0 tests failed. 
 class PublicationTests(unittest.TestCase):
     def setUp(self):
         _checked_projects.clear()
+
+    def test_lint_command_disables_side_effecting_scalafix_rule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            original = 'rules = [\n  SeparateEachFileRewrite,\n  DisableSyntax,\n]\n'
+            (project / ".scalafix.conf").write_text(original)
+            lint, cleanup = lint_command(project)
+            self.assertIn("--config=.aoc.scalafix.check.conf", lint)
+            checked = project / ".aoc.scalafix.check.conf"
+            self.assertNotIn("SeparateEachFileRewrite", checked.read_text())
+            self.assertIn("DisableSyntax", checked.read_text())
+            self.assertEqual((project / ".scalafix.conf").read_text(), original)
+            cleanup()
+            self.assertFalse(checked.exists())
+
+    def test_lint_command_is_plain_without_side_effecting_rule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / ".scalafix.conf").write_text("rules = [DisableSyntax]\n")
+            lint, cleanup = lint_command(project)
+            self.assertEqual(lint, "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; ")
+            self.assertFalse((project / ".aoc.scalafix.check.conf").exists())
+            cleanup()
+
+    def test_run_checks_removes_sanitized_config_when_sbt_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / ".scalafix.conf").write_text(
+                "rules = [\n  SeparateEachFileRewrite,\n  DisableSyntax,\n]\n")
+            with patch("publication.command", side_effect=RuntimeError("sbt failed")) as run:
+                with self.assertRaises(RuntimeError):
+                    run_checks(project, 2015, 6)
+            self.assertIn("--config=.aoc.scalafix.check.conf", run.call_args.args[1][-1])
+            self.assertFalse((project / ".aoc.scalafix.check.conf").exists())
 
     def test_identical_tree_reuses_year_checks_but_requires_each_days_suite(self):
         with patch("publication.command", side_effect=[ZIO_DAY, "runner", ZIO_DAY.replace("Day06", "Day07")]) as run:

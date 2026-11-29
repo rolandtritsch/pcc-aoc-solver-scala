@@ -15,6 +15,7 @@ class Page(HTMLParser):
         self.user = None
         self.articles, self.codes = [], []
         self.depth = self.article_depth = self.user_depth = 0
+        self.in_article = False
         self.article = []
         self.user_text = []
         self.code = None
@@ -29,10 +30,11 @@ class Page(HTMLParser):
             self.user_depth = self.depth
         if tag == "article":
             self.article_depth = self.depth
+            self.in_article = True
             self.article = []
         if tag == "code":
             self.code = []
-        if tag in ("p", "pre", "li", "h2", "br") and self.article_depth:
+        if tag in ("p", "pre", "li", "h2", "br") and self.in_article:
             self.article.append("\n")
 
     def handle_endtag(self, tag):
@@ -41,9 +43,14 @@ class Page(HTMLParser):
         if tag == "code" and self.code is not None:
             self.codes.append("".join(self.code))
             self.code = None
-        if self.article_depth == self.depth and tag == "article":
+        if tag == "article" and self.in_article:
             self.articles.append("".join(self.article))
+            # AoC part-two lists can omit </li>, which drifts the raw depth.
+            # Reset to the depth recorded at <article> so this article's close
+            # still balances the surrounding document.
+            self.depth = self.article_depth
             self.article_depth = 0
+            self.in_article = False
         if self.user_depth == self.depth and tag == "div":
             self.user = " ".join("".join(self.user_text).split())
             self.user_depth = 0
@@ -53,7 +60,7 @@ class Page(HTMLParser):
         self.text.append(data)
         if self.user_depth and self.depth == self.user_depth:
             self.user_text.append(data)
-        if self.article_depth:
+        if self.in_article:
             self.article.append(data)
         if self.code is not None:
             self.code.append(data)

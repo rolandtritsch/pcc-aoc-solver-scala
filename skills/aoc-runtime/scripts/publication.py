@@ -1,4 +1,5 @@
 """Only authorized solution paths, actual tests, exact runner answers."""
+from pathlib import Path
 import re
 
 from common import Blocked, command, git, identity, now
@@ -6,6 +7,43 @@ from common import Blocked, command, git, identity, now
 # Process-local only. Callers may supply a tree only after proving a clean
 # checkout. Progress-only commits do not change the year's Git tree.
 _checked_projects = {}
+
+# SeparateEachFileRewrite creates/deletes files outside Scalafix's patch
+# mechanism. Even `scalafixAll --check` does not prevent those side effects,
+# so verification must run with that rule disabled.
+_SIDE_EFFECT_RULE = re.compile(
+    r'(?m)^[ \t]*(?:"SeparateEachFileRewrite"|SeparateEachFileRewrite)[ \t]*,?[ \t]*(?://.*)?\r?$')
+_CHECK_CONFIG = ".aoc.scalafix.check.conf"
+
+
+def lint_command(project):
+    """Return an sbt lint prefix and a cleanup callback.
+
+    The returned command is safe to use against a real checkout: a temporary
+    Scalafix config disables rules that write files even in check mode.
+    """
+    standard = "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; "
+    config = Path(project) / ".scalafix.conf"
+    if not config.is_file() or config.is_symlink():
+        return standard, lambda: None
+    try:
+        original = config.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise Blocked("Scalafix configuration is not UTF-8") from None
+    sanitized, count = _SIDE_EFFECT_RULE.subn("", original)
+    if not count:
+        return standard, lambda: None
+    temporary = Path(project) / _CHECK_CONFIG
+    if temporary.is_symlink():
+        raise Blocked("Scalafix check configuration must not be a symlink")
+    temporary.write_bytes(sanitized.encode("utf-8"))
+
+    def cleanup():
+        if temporary.exists() or temporary.is_symlink():
+            temporary.unlink()
+
+    return ("scalafmtCheckAll; scalafmtSbtCheck; "
+            f"scalafixAll --check --config={_CHECK_CONFIG}; "), cleanup
 
 
 def check_tests(output, day):
@@ -36,9 +74,15 @@ def run_checks(project, year, day, verified_tree=None, commit=None):
     cached = _checked_projects.get(key) if verified_tree else None
     if cached and day in cached["days"]:
         return cached["output"]
-    lint = "" if cached else "scalafmtCheckAll; scalafmtSbtCheck; scalafixAll --check; "
-    output = command(project, ["sbt", "--server", "--batch",
-        lint + f"testOnly aoc{year}.day{day:02}.Day{day:02}Test"])
+    if cached:
+        lint, cleanup = "", lambda: None
+    else:
+        lint, cleanup = lint_command(project)
+    try:
+        output = command(project, ["sbt", "--server", "--batch",
+            lint + f"testOnly aoc{year}.day{day:02}.Day{day:02}Test"])
+    finally:
+        cleanup()
     check_tests(output, day)
     if cached:
         cached["days"].add(day)
