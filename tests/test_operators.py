@@ -262,10 +262,10 @@ class ManifestTest(unittest.TestCase):
             with self.subTest(model=model):
                 self.assertTrue(model.startswith("openrouter/"), model)
 
-    def test_solver_uses_nemotron_ultra(self):
+    def test_solver_uses_deepseek_v4_pro(self):
         manifest = package.collect(ROOT)[".paperclip.yaml"]
         solver = manifest.split("  problem-solver:", 1)[1].split("  problem-submitter:", 1)[0]
-        self.assertIn("model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free", solver)
+        self.assertIn("model: openrouter/deepseek/deepseek-v4-pro-0813", solver)
 
     def test_daily_selection_trigger_is_hourly(self):
         manifest = package.collect(ROOT)[".paperclip.yaml"]

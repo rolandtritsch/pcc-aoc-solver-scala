@@ -77,7 +77,7 @@ From `pcc-aoc-solver-scala/.paperclip.yaml`:
 - All four have `heartbeat.enabled: false` and `maxConcurrentRuns: 1`.
 - Routine `daily-selection`: `status: paused`, `concurrencyPolicy: coalesce_if_active`, `catchUpPolicy: skip_missed`, one disabled `schedule` trigger with cron `0 * * * *` UTC.
 - Only CTO has `tasks:assign`.
-- Solver model is `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free`; gatherer/submitter/CTO use DeepSeek.
+- Solver model is `openrouter/deepseek/deepseek-v4-pro-0813` (from 2026-11-30); gatherer/submitter/CTO use DeepSeek Flash.
 
 Historical docs still mention `0 6 * * *`; the checked-in manifest is hourly. Live state must be verified before any action.
 
