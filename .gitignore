@@ -16,5 +16,6 @@ __pycache__/
 !.claude/skills/deploy-aoc-company
 !.claude/skills/deploy-aoc-runtime-image
 !.claude/skills/replace-stuck-agent
+!.claude/skills/switch-model
 .agents/skills/paperclip*
 .agents/skills/para-memory-files
