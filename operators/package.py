@@ -63,3 +63,21 @@ def validate(package):
     for name, expected in manifest["files"].items():
         if digest(files["skills/aoc-runtime/" + name].encode()) != expected:
             raise Blocked("Runtime file hash mismatch")
+
+
+def validate_preview(preview,package):
+    if not preview or preview.get('errors'):
+        raise Blocked('Import preview contains errors or is missing')
+    manifest=preview.get('manifest') or {}
+    agents=manifest.get('agents') or []
+    if (len(agents)!=4 or {a.get('slug') for a in agents}!=set(AGENTS)
+            or any(a.get('adapterType')!='opencode_local' for a in agents)):
+        raise Blocked('Preview lost the intended four agent adapters')
+    routines=[row['routine'] for row in manifest.get('issues',[]) if row.get('routine')]
+    if len(routines)!=1:raise Blocked('Preview must contain exactly one selection routine')
+    triggers=routines[0].get('triggers') or []
+    cron='* * * * *' if 'tasks/parallel-selection/TASK.md' in package['files'] else '0 * * * *'
+    if (len(triggers)!=1 or triggers[0].get('cronExpression')!=cron
+            or triggers[0].get('timezone')!='UTC' or triggers[0].get('enabled') is not False):
+        raise Blocked('Preview lost the disabled selection trigger; inspect YAML and task scope')
+    return agents,triggers

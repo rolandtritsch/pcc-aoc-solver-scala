@@ -17,7 +17,7 @@ from company import assert_quiet, bind, inventory, quiesce, verify, sync_instruc
 from infrastructure import Infrastructure
 from lifecycle import activate, archive, credentials, environment, assert_previous_owner, resume_ready
 from cutover import retire_legacy
-from package import build, payload, validate
+from package import build, payload, validate, validate_preview
 from repository import ORIGIN, Repository
 
 
@@ -105,17 +105,10 @@ def imports(args, api):
         preview = api.request("POST", "/companies/import/preview", body)
         record["preview"] = preview
         write_json(args.record, record)
-        if preview.get("errors"):
-            raise Blocked("Import preview contains errors; inspect the saved record")
-        agents = preview["manifest"]["agents"]
-        routine = preview["manifest"]["issues"][0].get("routine") or {}
-        if len(agents) != 4 or any(a["adapterType"] != "opencode_local" for a in agents):
-            raise Blocked("Preview lost the intended agent adapter configuration")
-        triggers = routine.get("triggers", [])
-        if len(triggers) != 1 or triggers[0].get("cronExpression") != "0 * * * *":
-            raise Blocked("Preview lost the hourly trigger; check YAML indentation")
+        agents, triggers = validate_preview(preview, plan['package'])
         return {"planHash": record["planHash"], "agents": [a["slug"] for a in agents],
                 "helpers": len(plan["package"]["files"]), "triggers": triggers, "errors": []}
+    validate_preview(record.get('preview'), plan['package'])
     if args.phase == "verify":
         company = record["steps"].get("import", {}).get("company", {}).get("id")
         if not company:
