@@ -20,8 +20,9 @@ This skill does not restate it — read it before writing any solution file.
 
 Publish only through:
 `python3 "$AOC_RUNTIME_DIR/scripts/entry.py" publish --answer ANSWER --files PATH ...`
-The helper formats, executes assigned-day/full-year tests, checks exact runner
-output, commits allowed files, pushes, verifies remote state, and records the result.
+The helper formats, executes assigned-day tests, checks exact runner output,
+commits allowed files to the assigned day branch, verifies remote state, and
+records the result. The integrator gates the combined tree with full-year tests.
 A successful solve without this publication is incomplete. On failure preserve work
 and record the actual blocker; do not guess another answer or change the workflow.
 

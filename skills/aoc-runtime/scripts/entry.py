@@ -70,6 +70,44 @@ def run(args):
         result = probe(api, task, row, owner, request)
         print(json.dumps({'type': 'text', 'part': {'type': 'text', 'text': json.dumps(result)}}))
         return 0
+    if isinstance(request, dict) and request.get('schema') == 'aoc-probe-v1':
+        if os.environ['AOC_ROLE'] != 'cto':
+            raise Blocked('Runtime probes must be assigned to CTO')
+        from common import named_lock, cleanup_run_sbt
+        if int(os.environ.get('AOC_PARALLEL_DAYS', '1')) > 1:
+            from parallel_entry import prepare_environment
+            prepare_environment()
+        with named_lock(root / 'coordination', 'qualification-' + task):
+            os.environ['SBT_GLOBAL_SERVER_DIR'] = '/tmp/aoc-sbt-' + os.environ['PAPERCLIP_RUN_ID']
+            try:
+                result = qualify(api, task, owner['company'], os.environ['PAPERCLIP_AGENT_ID'],
+                                 root, template=request.get('templateTests') is True)
+            finally:
+                cleanup_run_sbt(os.environ['PAPERCLIP_RUN_ID'], os.environ['SBT_GLOBAL_SERVER_DIR'])
+        print(json.dumps({'type': 'text', 'part': {'type': 'text', 'text': json.dumps(result)}}))
+        return 0
+    if isinstance(request, dict) and request.get('schema') == 'aoc-bootstrap-year-v1':
+        if os.environ['AOC_ROLE'] != 'cto':
+            raise Blocked('Year initialization must be assigned to CTO')
+        from admission import Admission
+        from common import identity, named_lock, cleanup_run_sbt
+        from parallel_entry import prepare_environment
+        year=request['year']
+        identity(year,1,1)
+        prepare_environment()
+        with named_lock(root / 'coordination', 'integrator'):
+            if any(r['phase'] != 'released' for r in Admission(root / 'coordination',owner).snapshot().values()):
+                raise Blocked('Year initialization requires an empty day pool')
+            try:
+                repo=Repository.prepare(root,'bootstrap-'+str(year)+'-'+owner['generation'],owner)
+                repo.bootstrap(year)
+                result={'year':year,'commit':repo.parity(),'owner':owner}
+                api.put_document(task,'bootstrap',result)
+                api.finish(task,os.environ['PAPERCLIP_AGENT_ID'],owner['company'])
+            finally:
+                cleanup_run_sbt(os.environ['PAPERCLIP_RUN_ID'],os.environ['SBT_GLOBAL_SERVER_DIR'])
+        print(json.dumps({'type':'text','part':{'type':'text','text':json.dumps(result)}}))
+        return 0
     if int(os.environ.get('AOC_PARALLEL_DAYS', '1')) > 1:
         from parallel_entry import run as parallel_run
         return parallel_run(args, (api, task, row, spec, owner, root))
@@ -81,17 +119,6 @@ def run(args):
         # XDG_CONFIG_HOME is a long Paperclip run path. Keep any sbt IPC path
         # short even when the model invokes sbt directly rather than our helper.
         os.environ["SBT_GLOBAL_SERVER_DIR"] = "/tmp/aoc-sbt"
-        try:
-            probe = json.loads(row.get("description") or "null")
-        except ValueError:
-            probe = None
-        if isinstance(probe, dict) and probe.get("schema") == "aoc-probe-v1":
-            if os.environ["AOC_ROLE"] != "cto":
-                raise Blocked("Runtime probes must be assigned to CTO")
-            result = qualify(api, task, owner["company"], os.environ["PAPERCLIP_AGENT_ID"],
-                             root, template=probe.get("templateTests") is True)
-            print(json.dumps({"type": "text", "part": {"type": "text", "text": json.dumps(result)}}))
-            return 0
         if spec and spec["stage"] != "control":
             existing, _ = api.document(task, "result")
             if existing:
@@ -168,7 +195,8 @@ def main():
         if not spec or spec["stage"] != "solve":
             raise Blocked("Only an assigned Solver may publish")
         if spec.get('parallel'):
-            from parallel_entry import publish_repository
+            from parallel_entry import publish_repository, prepare_environment
+            prepare_environment()
             repo = publish_repository(api, row, owner, spec, root)
         else:
             repo = Repository(Path(os.environ["AOC_REPO_DIR"]), owner)

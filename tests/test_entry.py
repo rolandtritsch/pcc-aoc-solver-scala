@@ -1,5 +1,7 @@
 from pathlib import Path
 import sys
+import json
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +23,22 @@ class FakeApi:
 
     def finish(self, task, agent, company, status="done"):
         self.finished.append((task, agent, company, status))
+
+
+class ProbeDispatchTests(unittest.TestCase):
+    def test_read_only_probe_never_enters_parallel_selection(self):
+        with tempfile.TemporaryDirectory() as root:
+            context=(FakeApi(),'probe',{'description':json.dumps({'schema':'aoc-probe-v1','templateTests':True})},
+                     None,{'company':'company','generation':'gen'},Path(root))
+            with patch('entry.runtime_context',return_value=context), \
+                 patch('entry.qualify',return_value={'templateTests':'passed'}) as qualify, \
+                 patch('parallel_entry.run') as parallel, \
+                 patch('parallel_entry.prepare_environment'), \
+                 patch.dict('os.environ',{'AOC_ROLE':'cto','AOC_PARALLEL_DAYS':'3',
+                     'PAPERCLIP_RUN_ID':'probe-run','PAPERCLIP_AGENT_ID':'cto'}):
+                self.assertEqual(entry.run([]),0)
+            qualify.assert_called_once()
+            parallel.assert_not_called()
 
 
 class MainErrorHandlingTests(unittest.TestCase):

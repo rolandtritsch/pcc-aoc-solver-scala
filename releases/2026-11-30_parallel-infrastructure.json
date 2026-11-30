@@ -1,0 +1,104 @@
+{
+  "controller": {
+    "drainingTargets": 0,
+    "publicHealth": "passed",
+    "rollout": "COMPLETED",
+    "service": "paperclip-service",
+    "targets": "healthy",
+    "tasks": [
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/9be6869e13aa422b979ba34259e59066"
+    ]
+  },
+  "controllerSize": {
+    "cpu": 8192,
+    "memory": 16384
+  },
+  "databaseClass": "db.t4g.medium",
+  "databaseDecision": "Preserve the verified existing medium class; no downsizing",
+  "efsAdmissionProof": {
+    "capacityRaceWithTwoOccupied": true,
+    "expiredRenewRejected": true,
+    "fenceMonotonicAcrossTasks": true,
+    "identities": [
+      {
+        "cache": "/workspaces/.cache/tasks/373d53ae432040649493a8aaf016eaa7/cache",
+        "taskId": "373d53ae432040649493a8aaf016eaa7"
+      },
+      {
+        "cache": "/workspaces/.cache/tasks/538173f0cfa44466a054a1449853b772/cache",
+        "taskId": "538173f0cfa44466a054a1449853b772"
+      },
+      {
+        "cache": "/workspaces/.cache/tasks/a40bcda1ae45416285d8e97cd6caedd4/cache",
+        "taskId": "a40bcda1ae45416285d8e97cd6caedd4"
+      }
+    ],
+    "oneHolderAcrossThreeTasks": true,
+    "qualificationRoot": "/workspaces/aoc/qualification/pool-c3c2df55c97e486db79d7b7c0d3217e4",
+    "tasks": [
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/373d53ae432040649493a8aaf016eaa7",
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/538173f0cfa44466a054a1449853b772",
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/a40bcda1ae45416285d8e97cd6caedd4"
+    ]
+  },
+  "imageDigest": "sha256:b90969528f419994eee17c8ecc7b2d3f4f91b72b439a7b7275de9fc6eaaef34c",
+  "phase": "Infrastructure and cross-task qualification complete; puzzle fan-out not yet activated",
+  "qualifiedAdmissionSourceHashes": {
+    "admission.py": "2fc76c3542a99786e56b8e8ac3cc0259971dae17b560290ecb51dcf6d4dd5c9d",
+    "common.py": "74f61aa87f8e2cafc8bc9c142ef74dbe63914548bd64fe9885115139134089ea"
+  },
+  "runtime": {
+    "rollout": "COMPLETED",
+    "service": "paperclip-aoc-runtime",
+    "tasks": [
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/373d53ae432040649493a8aaf016eaa7",
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/538173f0cfa44466a054a1449853b772",
+      "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/a40bcda1ae45416285d8e97cd6caedd4"
+    ]
+  },
+  "runtimeSize": {
+    "cpu": 2048,
+    "memory": 8192,
+    "tasks": 3
+  },
+  "schema": 1,
+  "sourceInfrastructureCommit": "5e641d7256378127174b1885cdc94bed5542bbe3",
+  "taskReplacement": {
+    "hostPinVerified": true,
+    "stoppedTask": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/373d53ae432040649493a8aaf016eaa7",
+    "workersAfter": [
+      {
+        "environment": "110c6b0e-71fa-49cb-a9f6-fe358a6b16c6",
+        "slot": 0,
+        "task": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/af45e3ef3bc34e2e9441c57550d04b21"
+      },
+      {
+        "environment": "c053eec9-35b9-432a-a711-01d674b8fe10",
+        "slot": 1,
+        "task": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/538173f0cfa44466a054a1449853b772"
+      },
+      {
+        "environment": "964c9704-44c9-4e12-8e22-6e754cf5caed",
+        "slot": 2,
+        "task": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/a40bcda1ae45416285d8e97cd6caedd4"
+      }
+    ],
+    "workersBefore": [
+      {
+        "environment": "110c6b0e-71fa-49cb-a9f6-fe358a6b16c6",
+        "slot": 0,
+        "task": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/373d53ae432040649493a8aaf016eaa7"
+      },
+      {
+        "environment": "c053eec9-35b9-432a-a711-01d674b8fe10",
+        "slot": 1,
+        "task": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/538173f0cfa44466a054a1449853b772"
+      },
+      {
+        "environment": "964c9704-44c9-4e12-8e22-6e754cf5caed",
+        "slot": 2,
+        "task": "arn:aws:ecs:eu-west-1:519722017377:task/paperclip/a40bcda1ae45416285d8e97cd6caedd4"
+      }
+    ]
+  }
+}

@@ -10,7 +10,8 @@ SKILLS = ("aoc-runtime", "aoc-workflow", "aoc-gather", "aoc-solve-scala", "aoc-s
 
 def collect(root):
     root = Path(root).resolve()
-    names = ["COMPANY.md", ".paperclip.yaml", "tasks/daily-selection/TASK.md"]
+    task = "parallel-selection" if "  parallel-selection:" in (root / ".paperclip.yaml").read_text() else "daily-selection"
+    names = ["COMPANY.md", ".paperclip.yaml", f"tasks/{task}/TASK.md"]
     names += [f"agents/{agent}/AGENTS.md" for agent in AGENTS]
     names += [f"skills/{skill}/SKILL.md" for skill in SKILLS]
     names += [str(p.relative_to(root)) for p in sorted(

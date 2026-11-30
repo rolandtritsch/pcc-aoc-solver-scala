@@ -3,6 +3,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import json
+from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'skills/aoc-runtime/scripts'))
 from parallel_controller import ParallelController
@@ -14,6 +16,7 @@ OWNER={'company':'company','generation':'gen'}
 class Api:
     def __init__(self):self.rows={};self.keys={};self.docs={};self.live=[]
     def request(self,method,path,body=None):
+        if method=='GET' and '/issues?' in path:return list(self.rows.values())
         if method=='GET' and path.endswith('/agents'):
             return [{'id':n,'name':n,'status':'idle'} for n in ('Problem Gatherer','Problem Solver','Problem Submitter')]
         if method=='GET' and path.endswith('/live-runs'):return self.live
@@ -48,6 +51,23 @@ class ParallelControllerTests(unittest.TestCase):
     def child(self,parent):
         return next(r for r in self.api.rows.values() if r.get('parentId')==parent)
 
+    def test_lost_registry_cannot_authorize_more_work_over_active_controls(self):
+        c=self.control(1);self.ctl.repo=Mock(spec=["assert_owner"])
+        from common import Blocked
+        with self.assertRaisesRegex(Blocked,'lacks its durable reservation'):
+            self.ctl.tick('tick')
+        self.assertEqual(len(self.api.rows),1)
+        self.assertEqual(self.ctl.store.snapshot(),{})
+
+    def test_control_created_before_scheduler_crash_is_rebound_to_its_reservation(self):
+        c=self.control(1);self.ctl.repo=Mock(spec=["assert_owner"])
+        r=self.ctl.store.reserve('2018/01','base','day1')
+        spec=assignment(c);spec['attemptId']=r['attemptId'];c['description']=json.dumps(spec)
+        from common import Blocked
+        with patch.object(self.ctl,'advance',side_effect=Blocked('stop after rebind')):
+            with self.assertRaisesRegex(Blocked,'stop after rebind'):self.ctl.tick('tick')
+        self.assertEqual(self.ctl.store.snapshot()['2018/01']['controlId'],c['id'])
+
     def test_childless_control_self_heals_without_duplicate_first_child(self):
         c=self.control(1)
         self.ctl.advance(c['id']);self.ctl.advance(c['id'])
@@ -75,6 +95,24 @@ class ParallelControllerTests(unittest.TestCase):
         self.assertEqual(assignment(solve)['inputCommit'],'gather-output')
         self.assertEqual(solve['executionWorkspacePreference'],'reuse_existing')
         self.assertEqual(solve['inheritExecutionWorkspaceFromIssueId'],child['id'])
+
+    def test_verified_existing_candidate_skips_solver_and_goes_to_submitter(self):
+        c=self.control(1);self.ctl.advance(c['id']);child=self.child(c['id']);child['status']='done'
+        receipt={'owner':OWNER,'year':2018,'day':1,'part':1,'commit':'existing-candidate'}
+        self.api.docs[child['id'],'result']={'outcome':'candidate_verified','assignment':assignment(child),'receipt':receipt}
+        self.ctl.advance(c['id'])
+        stages=[assignment(r)['stage'] for r in self.api.rows.values()]
+        self.assertIn('submit',stages)
+        self.assertNotIn('solve',stages)
+        self.assertEqual(self.api.docs[c['id'],'publication'],receipt)
+
+    def test_failed_existing_candidate_never_dispatches_a_solver_over_it(self):
+        c=self.control(1);self.ctl.advance(c['id']);child=self.child(c['id']);child['status']='done'
+        self.api.docs[child['id'],'result']={'outcome':'reconcile_failed','assignment':assignment(child),'reason':'Mismatch'}
+        self.ctl.advance(c['id']);self.ctl.advance(c['id'])
+        self.assertEqual(len(self.api.rows),2)
+        self.assertEqual(self.api.docs[c['id'],'state']['phase'],'needs_operator')
+        self.assertIn('RECONCILE_FAILED',self.api.docs[c['id'],'state']['error'])
 
     def test_uncertain_submission_parks_instead_of_dispatching_again(self):
         c=self.control(1)

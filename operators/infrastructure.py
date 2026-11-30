@@ -81,12 +81,13 @@ with open(root/'.mutation.lock','a') as lock:
         controller = self.wait(outputs["serviceName"])
         targets = self.aws("elbv2", "describe-target-health", "--target-group-arn", outputs["targetGroupArn"])
         rows = targets["TargetHealthDescriptions"]
-        if not rows or any(t["TargetHealth"]["State"] != "healthy" for t in rows):
+        active = [t for t in rows if t['TargetHealth']['State'] != 'draining']
+        if not active or any(t["TargetHealth"]["State"] != "healthy" for t in active):
             raise Blocked("Controller load-balancer targets unhealthy")
         with urllib.request.urlopen("https://" + outputs["dnsRecord"].rstrip(".") + "/api/health", timeout=20) as response:
             if response.status != 200:
                 raise Blocked("Public controller health failed")
-        return {**controller, "targets": "healthy", "publicHealth": "passed"}
+        return {**controller, "targets": "healthy", "drainingTargets": len(rows)-len(active), "publicHealth": "passed"}
 
     def verify_recovery(self, plan, steps):
         if not steps:

@@ -1,6 +1,6 @@
 # Parallel AoC solving with Paperclip — implementation plan
 
-- Date: 2026-11-30 (revision 4 — implementation in progress)
+- Date: 2026-11-30 (revision 5 — implementation and runtime qualification)
 - Status: **ready for P0 implementation; fan-out/deployment blocked on the proof gates below — no runtime code, manifests, or infrastructure changed**
 - Audience: the implementer(s) who will execute P0–P7
 - Review record: appendix A retains the independent verification; A.6 records the revision 2 dispositions; A.7 records this readiness review and its remaining proof gates.
@@ -17,7 +17,7 @@ Change the AoC solver company so that **days within one year can be solved in pa
 2. The **last day of a year waits** until every other day in that year is accepted. For 2015–2024 that is day 25; for 2025 that is day 12.
 3. Maintain **3 days in flight whenever 3 are eligible**, configurable; fewer are permitted during the final-day barrier or when the remaining eligible work is smaller. Blocked/integrating days retain their slots until safely repaired or completed.
 4. The system must be **observable** (we can see what is running, what failed, and why) and **manageable** (we can reset state/agents and restart work safely).
-5. The initial field test is **2018 days 01–10**, followed by completion through **2018 day 25**, after the current company finishes 2017; the test will likely be restarted several times.
+5. The initial field test is **2018 days 01–10**, followed by completion through **2018 day 25**, after settling the current published part and draining the old company; the test will likely be restarted several times.
 6. Half of 2018 was already solved manually in the past, so the Submitter must retain the "already accepted on the site → look up the accepted answer and compare only, never POST again" behavior.
 
 ### Chosen direction
@@ -240,12 +240,12 @@ becomes a posted Paperclip comment. Plain `print()` goes nowhere useful. Full JS
 
 | Question | User answer | Decision in this plan |
 |---|---|---|
-| Test isolation | "Option 2. Wait for current company to finish 2017, then pause/stop/archive it and deploy/import the new/next better aoc-solver." | Current company finishes 2017 serially; then quiesce/archive; new generation is deployed and used for the 2018 test. |
+| Test isolation | "Option 2. Wait for current company to finish 2017, then pause/stop/archive it and deploy/import the new/next better aoc-solver." | Superseded by the latest execution request to maintain three eligible days: settle the current published part, quiesce/archive, then let the new generation complete remaining 2017 days in parallel before configuring 2018. |
 | Test restart | "Soft + hard reset (Recommended)" | Implement both `reset-test --scope soft` and `--scope hard`, with plan-hash approval for hard reset. |
 | Cap config/enforcement | "Option 1 sounds good/right. But authority to enforce it might be daily-selection (not the CTO). Just wondering." | Keep one config value, enforced by deterministic CTO-invoked scheduler. Explain that `daily-selection` is a routine, not an agent; it only wakes the CTO. Rename to `parallel-selection` for clarity. |
 | Submissions | "Option 1. Half of 2018 was already solved previously/manually and only needs back-filled. Submitter still needs already-submitted logic." | Keep Submitter at one global slot; preserve and exercise `mode: compare_only` / site lookup; never POST for already-accepted parts. |
 | Worktree model | "Option 3. Also consider Paperclip projects per day; not sure if good or bad." | Use Paperclip `git_worktree` strategy. Recommend **per-year projects**, not per-day, because isolation is per issue and day-25 gating is per year. |
-| Infra sizing | "Controller 8/16, DB t4g.small (Recommended)" | Controller Fargate 8 vCPU/16 GB; RDS `db.t4g.small`; runtime 2 vCPU/8 GB × 3 tasks; enable server metrics. |
+| Infra sizing | "Controller 8/16, DB t4g.small (Recommended)" | Controller Fargate 8 vCPU/16 GB; preserve the verified live RDS `db.t4g.medium`; runtime 2 vCPU/8 GB × 3 tasks; enable server metrics. |
 | Verification | "Day suite + batch full-year (Recommended)" | Per-day tests on publish; one full-year `testOnly *` per merged batch. |
 | CTO dispatch identity (review A.2.1) | waking-task dispatch / `controls[0]` | **Key every continuation by `PAPERCLIP_TASK_ID`.** Remove the multiple-control `Blocked`; each control advances only itself. This is P0. |
 | CTO checkout identity (review A.2.1) | per-generation / per-control | **One checkout per control issue**, named from the control task id, not `control-<generation>`. The CTO's scheduler occurrence may use a separate short-lived checkout. |
@@ -762,7 +762,7 @@ Hard reset requires an explicit `planHash` approval using the existing operator 
 | Setting | Current | Target |
 |---|---|---|
 | Controller task CPU/memory | 4 vCPU / 16 GB (live config) | 8 vCPU / 16 GB |
-| RDS instance class | `db.t4g.micro` | `db.t4g.small` |
+| RDS instance class | `db.t4g.medium` (verified live on execution) | preserve `db.t4g.medium` |
 | Runtime task CPU/memory | 2 vCPU / 8 GB (hardcoded) | keep 2/8, make configurable |
 | Runtime desired count | 1 | 3 |
 | Server metrics | off | `PAPERCLIP_SERVER_METRICS=true` |
@@ -771,7 +771,7 @@ Hard reset requires an explicit `planHash` approval using the existing operator 
 
 Notes:
 
-- Cloud Map service `runtime.aoc.paperclip.internal` uses `MULTIVALUE` DNS. This is not a round-robin or capacity guarantee: SSH can select the same task repeatedly. Qualify actual task distribution and concurrent sbt memory/CPU headroom; 3 tasks do not by themselves enforce one build per task. If concentration causes failures, stop fan-out and add explicit task admission/routing before the 10-day run.
+- Cloud Map service `runtime.aoc.paperclip.internal` uses `MULTIVALUE` DNS. Day admission reserves one of three explicit task SSH environments (`AOC_ENVIRONMENTS`) so two days cannot select the same worker. Keep the DNS environment for control/probe operations; verify actual task identities and concurrent build headroom. Reconcile a replaced task before updating its worker environment and retrying an old holder.
 - ECS task identity is derived at boot from `ECS_CONTAINER_METADATA_URI_V4` and written to container-local `/run/aoc/task-id`; the agent bootstrap reads that file, so the id survives the SSH boundary. No new Pulumi env var is required. Pin `platform_version` so the endpoint is present.
 - EFS at `/workspaces` persists across task replacements; no local state may be assumed.
 - Per-run roots under `/workspaces/aoc/runs/<run-id>`; per-task cache roots under `/workspaces/.cache/tasks/<task-id>`; sbt server dir under `/tmp/aoc-sbt-<run-id>`.
@@ -785,11 +785,11 @@ Notes:
 
 ## 11. 2018 test rollout
 
-### Phase 0 — Finish and retire current company
+### Phase 0 — Settle and retire the serial generation
 
-1. Resume/activate the current company if needed.
-2. Let it finish 2017 through day 25 part 2.
-3. Verify `.aoc/progress.json` and authenticated site acceptance for all 2017 parts.
+1. Resume only the roles needed to settle the current already-published part.
+2. Verify that publication and its authenticated acceptance, without authorizing another serial Solver.
+3. Record remaining 2017 work; the new parallel generation completes it before moving to 2018.
 4. Disable routine trigger, wait for all agents idle, verify zero live runs.
 5. Capture the old generation's bindings, package/image pair, journals, and repository refs for recovery. Keep it quiesced until the replacement qualifies; archive/revoke keys during the controlled cutover below. Never delete it.
 
@@ -806,7 +806,7 @@ Notes:
 
 ### Phase 2 — Three-day fan-out smoke test
 
-1. Set `AOC_PARALLEL_DAYS=3`, year `2018`, days `1..3`.
+1. Start with `AOC_PARALLEL_DAYS=3`, year `2017`, remaining days through 25, to complete the prerequisite year under the new three-day requirement. Keep the final-day barrier. After 2017 completes, configure the separate 2018 project for days `1..3` and repeat the three-day smoke in compare-only mode where the site is already accepted.
 2. Confirm all three day controls start (each has a first child), their continuations dispatch to themselves, and no control advances another.
 3. Confirm workspace paths differ, each is verified against its assignment, and `workspaceSource` is recorded.
 4. Confirm only the integrator writes `.aoc/progress.json`, the day suite runs on each merge result, and the merge lock serializes integration.
@@ -914,7 +914,7 @@ After the first 10 days and recovery rehearsals pass, expand the window to `2018
 - Runtime safety: per-task caches, per-run sbt server dir, no global `shutdownall`, locked host-key generation, and a successful concurrent-boot test.
 - Observability: `aoc status` and `aoc explain` cover state, leases, worktrees, workspace source, task/run identity, runs, errors, metrics, and anomalies.
 - Manageability: soft/hard reset tested; hard reset keeps the generation by default and flips only with `--new-generation`; agents can be restarted without stuck `pausing`; routine occurrences can be cleared.
-- Infrastructure: controller 8/16, DB `db.t4g.small`, 3 runtime tasks, metrics enabled, rollout completed, Cloud Map health behavior documented.
+- Infrastructure: controller 8/16, DB `db.t4g.medium`, 3 runtime tasks, metrics enabled, rollout completed, Cloud Map health behavior documented.
 - Recovery proofs: competing scheduler ticks cannot exceed the occupied-day cap; fence counters survive processes/tasks/resets; expired renewal is rejected; stale workers cannot publish; uncertain POSTs remain parked; ambiguous merge pushes recover without duplicate integration.
 - Reset: cancellation includes remote stop/restoration evidence; accepted code/receipts and submission journals survive both reset scopes; no shared-main rewind.
 - Safety: old company archived, never deleted; no side-channel pushes; no secrets in artifacts; the rollback procedure is exercised before the 10-day run.
@@ -940,7 +940,7 @@ Remaining verification tasks (do these before the dependent step, not as open-en
 2. P4 preflight: verify ECS/Cloud Map registration and unhealthy-task behavior before selecting a health configuration. Measure SSH task distribution and same-task build contention.
 3. P0 preflight: run a concurrent-boot test on a scratch EFS path to prove the `flock` host-key bootstrap and per-task cache roots before touching the live runtime.
 4. P0/P2 validator gate: confirm the exact `executionWorkspaceSettings.mode`, branch-template placeholders, issue-level `existingBranch`, and stage reuse settings accepted by the deployed version. The JSON sketches must fail closed if rejected.
-5. Before P5: refresh solution `main`, 2017 completion, manifests, live routines/runs, owner, image digest, package hash, and infra config. §1 is a historical research snapshot, not current live evidence. Record revisions for all four repositories and concrete Pulumi/package previews. Develop P0–P4 while the serial company finishes; only cutover waits for 2017 completion.
+5. Before P5: refresh solution `main`, 2017 completion, manifests, live routines/runs, owner, image digest, package hash, and infra config. §1 is a historical research snapshot, not current live evidence. Record revisions for all four repositories and concrete Pulumi/package previews. The user's three-day execution requirement supersedes waiting for all of 2017 serially: finish the published part, drain and transfer ownership, then configure the new generation for the remaining 2017 days before switching to 2018.
 6. Cutover/rollback gate: snapshot repository refs, company bindings, runtime configuration, and recoverable database/encryption-key backup references. If qualification fails, keep triggers disabled. Restore the known image/package pair and resume a serial generation only after zero old/new remote processes, owner/key rebind, journal reconciliation, and qualification. Do not revert accepted solutions/site facts or enable two generations. Database resizing rollback is a separate reviewed infrastructure operation.
 
 ---

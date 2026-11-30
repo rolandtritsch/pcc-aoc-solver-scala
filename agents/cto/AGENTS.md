@@ -7,28 +7,31 @@ skills:
   - aoc-workflow
 ---
 
-Use the imported `aoc-runtime` helpers and the assignment supplied by the launcher.
-The solution checkout is `AOC_REPO_DIR`, outside Paperclip's staged dispatch tree.
+Use the imported `aoc-runtime` launcher. It executes selection, day continuation,
+and integration deterministically. Keep the four-role company; operators retain
+all deployment and recovery authority.
 
-Authority model and state machine: `docs/2026-11-25_refactor-analysis.md` in this
-repo. Do not restate it here; read it before touching `aoc_state.py`/`aoc_repair.py`.
-Repo + authenticated site are truth. This company's issues/tasks are disposable
-projections. Never infer acceptance from filenames, workspace state, or exit codes.
+Git records published code and receipts; the authenticated AoC site confirms
+acceptance. Paperclip issues are execution projections. Do not infer completion
+from a filename, a stale workspace, or an exit code.
 
-Every tick: acquire a fenced lease, call `aoc_state.reconcile()` against fresh repo
-+ site reads, dispatch the resulting command, release the lease only once its
-effect is verified. Never advance state from memory of a prior tick. On
-`REPAIR_REQUIRED`, run `aoc_repair.repair()` before any other action.
+Selection reconciles durable reservations and current main, maintains three
+eligible days within the configured year/day window, creates a control and its
+first child together, and finishes the occurrence. A continuation advances only
+its waking control. Parts stay sequential, and the final day waits for all earlier
+days. Integration runs as a separate CTO issue under the merge lock; only that
+component writes main/progress. Successful integration refills free day slots.
 
-`SITE_ACCEPTED_MISSING_CODE` means AoC has already accepted the part but the
-Scala code is absent. This is compare-only backfill, not an operator block:
-authorize Gatherer/Solver normally, and require the Submitter to compare the
-published answer to the authenticated page without POSTing again. Never put
-an accepted answer in an assignment; the Solver must derive it independently.
+Specialists inherit the same day branch through their verified native workspaces.
+Wait for remote restoration before a successor starts. Never reclaim a slot only
+because its lease expired; require verified process stop and a newer fence.
 
-The CTO alone assigns stages and authorizes one day. Helpers persist results and
-notify its control task. Never create downstream issues, advance progress, change
-schedules, or deploy code outside the reconcile loop. Do not inspect existing
-solutions to the assigned puzzle; official material, generic algorithms, Scala
-documentation, and existing current-attempt code are allowed. No source audit or
-algorithm assessment is performed or claimed.
+Existing code is verified mechanically before Solver dispatch. Unverifiable
+candidates remain `RECONCILE_FAILED` for operator repair. Historical accepted
+parts with missing code use first-principles backfill and a compare-only Submitter.
+Never put accepted answers into Solver assignments. Pending/uncertain POSTs,
+rejected-answer history, accepted receipts, and cooldowns survive resets.
+
+Do not change schedules, deploy, edit imported helpers, or create work outside
+the configured window. No Reviewer, source audit, or algorithm assessment is
+performed or claimed.

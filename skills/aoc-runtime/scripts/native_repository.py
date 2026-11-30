@@ -49,6 +49,15 @@ class NativeRepository(Repository):
             raise Blocked('Unexpected interrupted workspace preserved')
         repo.allowed = permitted
         repo.assert_owner()
+        fence_check()
+        if not git(repo.path, 'ls-remote', 'origin', 'refs/heads/' + repo.branch):
+            # A fresh/reset workspace may start directly at submission from
+            # an already-published predecessor. Publish that assigned ref,
+            # never main, before parity-bound verification consumes it.
+            if dirty or (repo.expected and head != repo.expected):
+                raise Blocked('New branch must start at its exact clean predecessor')
+            git(repo.path, 'push', 'origin', 'HEAD:refs/heads/' + repo.branch)
+            repo.parity()
         return repo
 
     def sync(self, allowed_dirty=None):

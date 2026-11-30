@@ -126,12 +126,19 @@ def bind(api, company, environment, generation, release, account):
         values = {"AOC_ROLE": role, "AOC_GENERATION": generation, "AOC_RELEASE": release,
             "AOC_ACCOUNT": account, "AOC_PAPERCLIP_API_URL": api.base,
             "AOC_WORKSPACE_ROOT": "/workspaces/aoc", "JAVA_HOME": "/opt/java"}
+        parallel = (config.get('metadata') or {}).get('aoc') or {}
+        if parallel.get('parallelDays') and parallel.get('projectId'):
+            values.update(AOC_PARALLEL_DAYS=str(parallel['parallelDays']),
+                AOC_YEAR=str(parallel['year']), AOC_END_DAY=str(parallel['endDay']),
+                AOC_PROJECT_ID=parallel['projectId'],
+                AOC_ENVIRONMENTS=json.dumps(parallel['workerEnvironments']))
         for key in ("AOC_REPO_DIR", "AOC_COMPANY_PACKAGE_DIR", "AOC_CYCLE_STARTED_AT"):
             env.pop(key, None)
         env.update({k: {"type": "plain", "value": v} for k, v in values.items()})
         api.request("PATCH", path, {"expectedConfigurationRevision": config["configurationRevision"],
             "defaultEnvironmentId": environment, "runner": "legacy", "adapterConfig": adapter,
             "metadata": {**(config.get("metadata") or {}), "aoc": {
+                **((config.get("metadata") or {}).get("aoc") or {}),
                 "generation": generation, "release": release, "account": account}}})
         saved = api.request("GET", path + "/configuration")
         if saved.get("defaultEnvironmentId") != environment or saved["adapterConfig"].get("cwd") != adapter.get("cwd"):
@@ -148,7 +155,8 @@ def verify(api, company):
         raise Blocked("Expected exactly one routine")
     routine = api.request("GET", "/routines/" + routines[0]["id"])
     triggers = routine.get("triggers", [])
-    if len(triggers) != 1 or triggers[0].get("cronExpression") != "0 * * * *" or triggers[0].get("timezone") != "UTC":
+    cron = "* * * * *" if routine.get("title") == "Parallel day selection" else "0 * * * *"
+    if len(triggers) != 1 or triggers[0].get("cronExpression") != cron or triggers[0].get("timezone") != "UTC":
         raise Blocked("Daily trigger is missing or malformed")
     for agent in agents:
         config = api.request("GET", "/agents/" + agent["id"] + "/configuration")
@@ -157,6 +165,13 @@ def verify(api, company):
         if config.get("runtimeConfig", {}).get("heartbeat", {}).get("enabled"):
             raise Blocked("Interval heartbeat must be disabled")
         env = config["adapterConfig"].get("env", {})
+        parallel = (config.get('metadata') or {}).get('aoc') or {}
+        if parallel.get('parallelDays'):
+            expected_slots = 1 if agent['name'] == 'Problem Submitter' else parallel['parallelDays']
+            if config.get('runtimeConfig',{}).get('heartbeat',{}).get('maxConcurrentRuns') != expected_slots:
+                raise Blocked('Parallel agent slot configuration drift')
+            for key in ('AOC_PARALLEL_DAYS','AOC_PROJECT_ID','AOC_ENVIRONMENTS'):
+                if not env.get(key):raise Blocked('Missing parallel binding: '+key)
         for key in ("AOC_PAPERCLIP_API_KEY", "GH_TOKEN", "AOC_RELEASE", "AOC_ACCOUNT"):
             if not env.get(key):
                 raise Blocked("Missing required agent binding: " + key)
@@ -164,7 +179,7 @@ def verify(api, company):
             raise Blocked("Missing site account credential")
         if agent["name"] == "Problem Solver" and not env.get("OPENROUTER_API_KEY"):
             raise Blocked("Solver model credential is not bound")
-    return {"company": company, "roles": 4, "schedule": "0 * * * * UTC", "paused": True,
+    return {"company": company, "roles": 4, "schedule": cron + " UTC", "paused": True,
             "runtimeQualification": "required: probe, release hashes, authenticated Git, template tests"}
 
 
@@ -187,12 +202,15 @@ def sync_instructions(api, company, files):
 
 def sync_routine(api, company, files):
     rows = api.request("GET", f"/companies/{company}/routines")
-    candidates = sorted([r for r in rows if r["title"] == "Daily next-day selection" and r["status"] != "archived"],
+    parallel = "tasks/parallel-selection/TASK.md" in files
+    title = "Parallel day selection" if parallel else "Daily next-day selection"
+    task_path = "tasks/parallel-selection/TASK.md" if parallel else "tasks/daily-selection/TASK.md"
+    candidates = sorted([r for r in rows if r["title"] in ("Daily next-day selection", "Parallel day selection") and r["status"] != "archived"],
                         key=lambda r: r.get("createdAt", r["id"]))
     agents = api.request("GET", f"/companies/{company}/agents")
     cto = next(a for a in agents if a["name"] == "CTO")
-    desired = {"title": "Daily next-day selection", "status": "paused", "assigneeAgentId": cto["id"],
-        "description": files["tasks/daily-selection/TASK.md"].split("\n---\n", 1)[1].lstrip(),
+    desired = {"title": title, "status": "paused", "assigneeAgentId": cto["id"],
+        "description": files[task_path].split("\n---\n", 1)[1].lstrip(),
         "concurrencyPolicy": "coalesce_if_active", "catchUpPolicy": "skip_missed"}
     if candidates:
         routine = api.request("PATCH", "/routines/" + candidates[0]["id"], desired)
@@ -204,7 +222,7 @@ def sync_routine(api, company, files):
         routine = api.request("POST", f"/companies/{company}/routines", desired)
     routine = api.request("GET", "/routines/" + routine["id"])
     triggers = routine.get("triggers", [])
-    desired_trigger = {"enabled": False, "cronExpression": "0 * * * *", "timezone": "UTC"}
+    desired_trigger = {"enabled": False, "cronExpression": "* * * * *" if parallel else "0 * * * *", "timezone": "UTC"}
     if len(triggers) > 1:
         raise Blocked("Multiple triggers on canonical routine; disable/reconcile explicitly")
     if triggers:

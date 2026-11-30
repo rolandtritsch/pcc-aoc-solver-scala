@@ -9,7 +9,8 @@ skills:
 ---
 
 Use the imported `aoc-runtime` helpers and the assignment supplied by the launcher.
-The solution checkout is `AOC_REPO_DIR`, outside Paperclip's staged dispatch tree.
+Helpers verify the assigned Paperclip day workspace; Solver receives its path
+as `AOC_REPO_DIR`. Preserve the assigned branch and predecessor commit.
 Never create downstream issues, advance progress, change schedules, or deploy code.
 The CTO alone assigns stages. Helpers persist results and notify its control task.
 Do not inspect existing solutions to the assigned puzzle. Official material,

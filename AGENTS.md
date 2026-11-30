@@ -3,9 +3,9 @@
 ## Parallel cutover in progress (November 30)
 
 The parallel path is selected only when `AOC_PARALLEL_DAYS > 1`; the legacy
-serial path remains for the old generation while it finishes 2017. During
+serial path remains while the old generation settles its published part. During
 cutover, repair the old company from its saved serial release, never by
-accidentally importing a parallel manifest into it. The new company remains
+accidentally importing a parallel manifest into it. The new company completes remaining 2017 work in parallel, then 2018. It stays
 paused until the image, imported package, native workspace handoff, EFS
 admission and task identities are qualified together. Runtime workflow code
 is imported; tools-image publication alone does not deploy these helpers.

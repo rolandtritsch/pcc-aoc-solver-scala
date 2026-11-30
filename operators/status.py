@@ -23,12 +23,12 @@ for d in pathlib.Path('/proc').iterdir():
  try:
   if d.stat().st_uid!=1000:continue
   env=dict(v.split(b'=',1) for v in (d/'environ').read_bytes().split(b'\\0') if b'=' in v)
-  if env.get(b'PAPERCLIP_COMPANY_ID',b'').decode()==COMPANY:
+  if env.get(b'PAPERCLIP_COMPANY_ID',b'').decode()==TARGET_COMPANY_VALUE:
    processes.append({'pid':int(d.name),'run':env.get(b'PAPERCLIP_RUN_ID',b'').decode(),'command':(d/'comm').read_text().strip()})
  except FileNotFoundError:pass
  except PermissionError:unreadable.append(int(d.name))
 print('AOC_STATUS '+json.dumps({'registry':registry,'processes':processes,'unreadable':unreadable}))
-'''.replace('COMPANY',repr(company))
+'''.replace('TARGET_COMPANY_VALUE',repr(company))
     results=[]
     for task in tasks:
         result=subprocess.run(['aws','--profile','roland','--region','eu-west-1','ecs','execute-command',

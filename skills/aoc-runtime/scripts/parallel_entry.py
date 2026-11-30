@@ -30,18 +30,28 @@ def publish_repository(api,row,owner,spec,root):
     return NativeRepository.resolve(api,row,owner,spec,fence_check(root,owner,spec))
 
 
-def run(args, context):
-    api,task,row,spec,owner,root=context
+def prepare_environment(cache_root=Path('/workspaces/.cache/tasks')):
     run_id=os.environ['PAPERCLIP_RUN_ID']
-    os.environ['SBT_GLOBAL_SERVER_DIR']='/tmp/aoc-sbt-'+run_id
     task_id=os.environ.get('AOC_TASK_ID')
     if not task_id:
         raise Blocked('Parallel runtime requires verified ECS task identity')
-    cache=Path('/workspaces/.cache/tasks')/task_id/'runs'/run_id
+    import re
+    if not all(re.fullmatch(r'[a-zA-Z0-9_-]+',v) for v in (task_id,run_id)):
+        raise Blocked('Invalid runtime task/run identity')
+    os.environ['SBT_GLOBAL_SERVER_DIR']='/tmp/aoc-sbt-'+run_id
+    task_root=cache_root/task_id
+    cache=task_root/'runs'/run_id
     cache.mkdir(parents=True,exist_ok=True)
+    os.environ['XDG_CACHE_HOME']=str(cache/'cache')
+    os.environ['COURSIER_CACHE']=str(task_root/'cache/coursier')
     options=f"-Dsbt.global.base={cache}/sbt -Dsbt.boot.directory={cache}/boot -Xmx1536m -XX:ActiveProcessorCount=2"
     os.environ['JAVA_TOOL_OPTIONS']=os.environ.get('JAVA_TOOL_OPTIONS','')+' '+options
+    return run_id
 
+
+def run(args, context):
+    api,task,row,spec,owner,root=context
+    run_id=prepare_environment()
     role=os.environ['AOC_ROLE']
     if role=='cto':
         name=('control-'+task) if spec else ('scheduler-'+owner['generation'])
@@ -53,7 +63,9 @@ def run(args, context):
                 controller=ParallelController(api,repo,site,owner,os.environ['PAPERCLIP_AGENT_ID'],root,
                     os.environ['AOC_PROJECT_ID'],int(os.environ.get('AOC_YEAR','2018')),
                     int(os.environ.get('AOC_END_DAY','25')),int(os.environ['AOC_PARALLEL_DAYS']))
-                if spec:
+                if spec and spec['stage']=='integrate':
+                    result=controller.integrate(task,spec)
+                elif spec:
                     result=controller.advance(task)
                     api.put_document(task,'decision',result)
                 else:
@@ -63,12 +75,24 @@ def run(args, context):
             if not spec:
                 api.put_document(task,'decision',result)
                 api.finish(task,os.environ['PAPERCLIP_AGENT_ID'],owner['company'])
+        except Blocked as error:
+            result={'outcome':'blocked','reason':str(error)}
+            api.put_document(task,'decision',result)
+            if not spec or spec['stage']=='integrate':
+                api.finish(task,os.environ['PAPERCLIP_AGENT_ID'],owner['company'])
         finally:
             cleanup_run_sbt(run_id, os.environ.get('SBT_GLOBAL_SERVER_DIR'))
         print(json.dumps({'type':'text','part':{'type':'text','text':json.dumps(result)}}))
         return 0
     if not spec or not spec.get('parallel') or spec['stage']!={'problem-gatherer':'gather','problem-solver':'solve','problem-submitter':'submit'}[role]:
         raise Blocked('Parallel role/stage identity mismatch')
+    saved,_=api.document(task,'result')
+    if saved:
+        if saved.get('assignment')!=spec:
+            raise Blocked('Persisted result belongs to another assignment')
+        complete_stage(api,task,spec,saved,notify=False)
+        print(json.dumps({'type':'text','part':{'type':'text','text':'Stage already complete; persisted result preserved.'}}))
+        return 0
     with stage_notifier(api,task,spec), Holder(root/'coordination',owner,spec,run_id) as holder:
         os.environ['AOC_FENCE_TOKEN']=str(holder.fence)
         repo=NativeRepository.resolve(api,row,owner,spec,holder.check)
@@ -78,7 +102,19 @@ def run(args, context):
             return 0
         if spec['stage']=='gather':
             site=Site(os.environ['AOC_SESSION'],os.environ['AOC_ACCOUNT'])
-            result=gather(repo,site,spec)
+            from aoc_repair import candidate_present
+            from stages import evidence
+            if candidate_present(repo.path,spec['year'],spec['day'],spec['part']):
+                try:
+                    receipt=verify(repo,spec['year'],spec['day'],spec['part'])
+                    page=site.page(spec['year'],spec['day'])
+                    if page['complete']>=spec['part'] and (len(page['answers'])<spec['part'] or page['answers'][spec['part']-1]!=receipt['answer']):
+                        raise Blocked('Existing code differs from authenticated accepted answer')
+                    result={'outcome':'candidate_verified','receipt':receipt,'site':evidence(page)}
+                except Blocked as error:
+                    result={'outcome':'reconcile_failed','reason':str(error)}
+            else:
+                result=gather(repo,site,spec)
         elif spec['stage']=='submit':
             site=Site(os.environ['AOC_SESSION'],os.environ['AOC_ACCOUNT'])
             receipt,_=api.document(row['parentId'],'publication')

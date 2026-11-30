@@ -28,6 +28,8 @@ def probe(api, task, row, owner, request):
     after = git(path, 'rev-parse', 'HEAD')
     result = {'schema': 'aoc-workspace-proof-v1', 'workspaceId': binding,
               'controllerCwd': workspace.get('cwd'), 'remoteCwd': str(path),
+              'adapterCwd': os.environ.get('PAPERCLIP_WORKSPACE_CWD'),
+              'origin': git(path, 'remote', 'get-url', 'origin'),
               'taskId': os.environ.get('AOC_TASK_ID'), 'runId': os.environ['PAPERCLIP_RUN_ID'],
               'branch': branch, 'inputCommit': before, 'outputCommit': after,
               'marker': request['marker']}

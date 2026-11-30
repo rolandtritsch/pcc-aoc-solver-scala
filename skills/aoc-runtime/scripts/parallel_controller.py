@@ -5,7 +5,7 @@ from pathlib import Path
 
 from admission import Admission
 from aoc_scheduler import eligible_days, work_identity
-from common import Blocked, digest, finale, git, identity, named_lock
+from common import Blocked, digest, finale, git, identity, named_lock, LockContention
 from repository import load_progress
 from workflow import ROLES, assignment
 
@@ -25,10 +25,10 @@ class ParallelController:
     def create(self, spec, parent=None, status='todo', workspace=None):
         body = {'title': f"AoC {spec['year']} Day{spec['day']:02} part{spec['part']}: {spec['stage']}",
                 'description': json.dumps(spec, sort_keys=True), 'status': status,
-                'assigneeAgentId': self.agent if spec['stage']=='control' else self.agents[ROLES[spec['stage']]],
+                'assigneeAgentId': self.agent if spec['stage'] in ('control','integrate') else self.agents[ROLES[spec['stage']]],
                 'projectId': self.project, 'parentId': parent,
                 'idempotencyKey': digest(work_identity(spec)), 'allowDuplicate': True}
-        if spec['stage'] == 'control':
+        if spec['stage'] in ('control','integrate'):
             body['executionWorkspacePreference'] = 'shared_workspace'
         elif workspace:
             body.update(executionWorkspaceId=workspace['id'],
@@ -47,6 +47,19 @@ class ParallelController:
     def tick(self, task):
         self.repo.assert_owner()
         rows = self.store.snapshot()
+        projected=self.api.request('GET',f'/companies/{self.company}/issues?status=backlog,todo,in_progress,blocked,in_review&limit=1000')
+        for short in projected:
+            if not short['title'].startswith('AoC ') or ': control' not in short['title']:continue
+            control=self.api.request('GET','/issues/'+short['id']); spec=assignment(control)
+            if not spec or not spec.get('parallel') or spec['generation']!=self.owner['generation']:continue
+            key=f"{spec['year']}/{spec['day']:02}"
+            reservation=rows.get(key)
+            if (not reservation or reservation['phase']=='released' or reservation['attemptId']!=spec['attemptId']
+                    or reservation['controlId'] not in (None,control['id'])):
+                raise Blocked('Active control lacks its durable reservation; reconcile before admission')
+            if reservation['controlId'] is None:
+                self.store.bind_control(key,spec['attemptId'],control['id'])
+        rows = self.store.snapshot()
         for key,row in rows.items():
             if row['owner'] != self.owner or row['phase']=='released': continue
             if row.get('controlId'):
@@ -58,9 +71,12 @@ class ParallelController:
             state,_=self.api.document(control['id'],'state')
             if state and state.get('phase') in ('integrating','integrated'):
                 ready.append((control['id'],assignment(control),state))
-        if ready:
-            from integrator import integrate
-            integrate(self.api,self.root,self.owner,self.agent,self.site.account,ready)
+        if ready and not any(': integrate' in row['title'] for row in projected):
+            batch_key=digest([(control,state['inputCommit'],state.get('integrationAttempts',0)) for control,_,state in ready])
+            first=ready[0][1]
+            integration_spec={**first,'stage':'integrate','attemptId':batch_key,'attempt':0,
+                              'controls':[control for control,_,_ in ready]}
+            self.create(integration_spec)
         self.repo.sync()
         progress = load_progress(self.repo,self.site.account)
         base = git(self.repo.path,'rev-parse','HEAD')
@@ -82,6 +98,36 @@ class ParallelController:
         result={'outcome':'dispatched','days':selected,'occupied':sum(r['phase']!='released' for r in self.store.snapshot().values())}
         self.api.put_document(task,'decision',result)
         self.api.finish(task,self.agent,self.company)
+        return result
+
+    def integrate(self, task, spec):
+        ready=[]
+        for control_id in spec['controls']:
+            control=self.api.request('GET','/issues/'+control_id)
+            state,_=self.api.document(control_id,'state')
+            if state and state.get('phase') in ('integrating','integrated'):
+                ready.append((control_id,assignment(control),state))
+        from integrator import integrate
+        try:
+            completed=integrate(self.api,self.root,self.owner,self.agent,self.site.account,ready)
+            result={'outcome':'integrated','controls':completed}
+        except LockContention:
+            result={'outcome':'wait','reason':'Another integrator is active'}
+        except Blocked as error:
+            for control_id,_,state in ready:
+                state['integrationAttempts']=state.get('integrationAttempts',0)+1
+                state['integrationError']=str(error)
+                if state['integrationAttempts']>=3:state['phase']='needs_operator'
+                self.api.put_document(control_id,'state',state)
+            result={'outcome':'blocked','reason':str(error)}
+        self.api.put_document(task,'decision',result)
+        self.api.finish(task,self.agent,self.company)
+        if result['outcome']=='integrated' and result['controls']:
+            self.api.request('POST',f'/companies/{self.company}/issues',{
+                'title':'AoC refill parallel day slots','description':'Fill available day slots after verified integration.',
+                'status':'todo','assigneeAgentId':self.agent,'projectId':self.project,
+                'executionWorkspacePreference':'shared_workspace',
+                'idempotencyKey':'refill-'+spec['attemptId']})
         return result
 
     def advance(self, control_id):
@@ -127,8 +173,11 @@ class ParallelController:
             return {'outcome':'wait','reason':'remote workspace restoration pending'}
         stage=child_spec['stage']
         expected={'gather':'gathered','solve':'published','submit':'accepted'}[stage]
-        if result['outcome']!=expected:
-            if result['outcome']=='uncertain':
+        candidate = stage=='gather' and result['outcome']=='candidate_verified'
+        if result['outcome']!=expected and not candidate:
+            if result['outcome']=='reconcile_failed':
+                state.update(phase='needs_operator',error='RECONCILE_FAILED: '+result.get('reason','Existing candidate did not verify'))
+            elif result['outcome']=='uncertain':
                 state.update(phase='needs_operator',error='Uncertain POST: reconcile before retry')
             elif state['attempt']>=8:
                 state.update(phase='needs_operator',error=result.get('reason',result['outcome']))
@@ -148,9 +197,9 @@ class ParallelController:
         binding=child.get('executionWorkspaceId')
         if not binding: raise Blocked('Completed native stage has no workspace binding')
         state['workspace']={'id':binding,'issue':child['id']}
-        if stage=='gather':
+        if stage=='gather' and not candidate:
             state.update(stage='solve',inputCommit=result['commit'])
-        elif stage=='solve':
+        elif stage=='solve' or candidate:
             receipt=result['receipt']
             if receipt['owner']!=self.owner or any(receipt[k]!=spec[k] for k in ('year','day')) or receipt['part']!=state['part']:
                 raise Blocked('Publication belongs to another day/owner')

@@ -1,9 +1,11 @@
 # AoC Solver - Scala
 
 A four-role Paperclip company solving Advent of Code 2015–2025 in Scala 3.
-The CTO authorizes one day at 06:00 UTC. Gatherer, Solver, and Submitter
-execute its stages, with accepted part1 continuing to part2. Another day or
-repair waits for the next daily or explicit manual check.
+The CTO maintains three eligible days in flight within an explicitly configured
+year/day window. Parts remain sequential; the final day waits for every earlier
+day. Gatherer/Solver run in parallel, Submitter is serialized, and a deterministic
+integrator publishes verified batches. The current authorized goal ends at
+2018 day 25, including completion of the remaining 2017 work.
 
 The Solver works from first principles. There is no Reviewer, source audit,
 or algorithm assessment. Completion requires mechanical verification and
@@ -29,8 +31,9 @@ after the Nemotron free variant hit OpenRouter's daily free-model quota.
 [DESIGN.md][] records the decisions, authority boundaries, restart behavior,
 and qualification requirements. Company code is imported as complete managed
 skill resources. The dedicated Fargate image supplies only tools and a small
-launcher. Solution workspaces sit outside Paperclip's SSH staging/restoration
-tree; published Git commits and AoC evidence survive company replacement.
+launcher. Solvers use verified native Paperclip day workspaces with sequential
+stage inheritance; coordinator/integrator checkouts are separate. Published Git
+commits and AoC evidence survive company replacement.
 
 ## Operator commands
 
@@ -46,7 +49,7 @@ The API wrapper includes executable helper files that the existing CLI package
 collector omits. Imports stay paused; deployment success alone does not prove
 runtime readiness. Rollback uses a saved package, not an unpinned branch.
 
-Install the five local operator skills with:
+Install the local operator skills with:
 
 ```bash
 python3 operators/aoc.py install
@@ -55,18 +58,15 @@ python3 operators/aoc.py install
 Canonical skill sources are versioned here. They are excluded from company
 imports and do not grant company agents deployment permissions.
 
-## Verify changes
+## Parallel operations
 
-```bash
-python3 -m unittest discover -s tests -v
-python3 -m compileall -q operators skills/aoc-runtime/scripts runtime
-```
+Inspect the current company with `status`, inspect an exact task with `explain`,
+and recover a stopped test attempt with the saved `reset-test` workflow. Runtime
+qualification includes actual three-task EFS ownership and native SSH handoff;
+local tests alone do not authorize activation. [Operator procedures][operations]
+cover pool binding, qualification and recovery. Contributor checks are in
+[AGENTS.md][]. Versioned release receipts record what actually passed.
 
-Tests exercise actual temporary Git remotes, stage restart/idempotency,
-account-aware parsing, receipt binding, imported release checksums, and
-submission uncertainty. Production rollout, actual SSH helper delivery,
-real template tests, and destructive recovery have separate qualification
-requirements. Historical reports are evidence about earlier versions.
-
+[AGENTS.md]: AGENTS.md
 [DESIGN.md]: DESIGN.md
 [operations]: operators/OPERATIONS.md

@@ -4,7 +4,7 @@ agents:
     runtime:
       heartbeat:
         enabled: false
-        maxConcurrentRuns: 1
+        maxConcurrentRuns: 3
     adapter:
       type: opencode_local
       runner: legacy
@@ -15,6 +15,9 @@ agents:
           AOC_ROLE:
             type: plain
             value: cto
+          AOC_PARALLEL_DAYS:
+            type: plain
+            value: '3'
           AOC_WORKSPACE_ROOT:
             type: plain
             value: /workspaces/aoc
@@ -45,7 +48,7 @@ agents:
     runtime:
       heartbeat:
         enabled: false
-        maxConcurrentRuns: 1
+        maxConcurrentRuns: 3
     adapter:
       type: opencode_local
       runner: legacy
@@ -56,6 +59,9 @@ agents:
           AOC_ROLE:
             type: plain
             value: problem-gatherer
+          AOC_PARALLEL_DAYS:
+            type: plain
+            value: '3'
           AOC_WORKSPACE_ROOT:
             type: plain
             value: /workspaces/aoc
@@ -83,7 +89,7 @@ agents:
     runtime:
       heartbeat:
         enabled: false
-        maxConcurrentRuns: 1
+        maxConcurrentRuns: 3
     adapter:
       type: opencode_local
       runner: legacy
@@ -94,6 +100,9 @@ agents:
           AOC_ROLE:
             type: plain
             value: problem-solver
+          AOC_PARALLEL_DAYS:
+            type: plain
+            value: '3'
           AOC_WORKSPACE_ROOT:
             type: plain
             value: /workspaces/aoc
@@ -132,6 +141,9 @@ agents:
           AOC_ROLE:
             type: plain
             value: problem-submitter
+          AOC_PARALLEL_DAYS:
+            type: plain
+            value: '3'
           AOC_WORKSPACE_ROOT:
             type: plain
             value: /workspaces/aoc
@@ -156,12 +168,12 @@ agents:
     permissions:
       canCreateAgents: false
 routines:
-  daily-selection:
+  parallel-selection:
     status: paused
     concurrencyPolicy: coalesce_if_active
     catchUpPolicy: skip_missed
     triggers:
       - kind: schedule
         enabled: false
-        cronExpression: 0 * * * *
+        cronExpression: "* * * * *"
         timezone: UTC

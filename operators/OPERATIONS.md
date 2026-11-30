@@ -128,3 +128,53 @@ bootstrap, new credentials, imports, ownership binding, and reconciliation.
 Full reset and fresh-stack acceptance must first run on a disposable stack.
 Report absent evidence as unqualified; never use production to demonstrate
 destructive behavior without an explicit approved test plan.
+
+
+## Parallel company and worker pool
+
+The default package uses `parallel-selection` every minute, three CTO/Gatherer/
+Solver slots and one Submitter slot. Import paused, bind the company-local SSH
+key and role credentials, and configure the year project and three explicit task
+SSH environments. Worker reservations prevent two days selecting the same task;
+reconcile a stopped/replaced task before changing its environment mapping.
+
+```bash
+python3 operators/aoc.py configure-parallel apply --company COMPANY --project PROJECT --worker-environments ENV0 ENV1 ENV2 --year 2017 --end-day 25 --parallel-days 3
+python3 operators/aoc.py status --company COMPANY --repository ../scala3-aoc
+python3 operators/aoc.py explain --company COMPANY --issue ISSUE_ID
+```
+
+`operators/qualify_pool.py` exercises the current admission code across all three
+ECS tasks on a scratch EFS path: task/cache identity, one holder, expired renewal,
+monotonic takeover and remaining-capacity admission. Use that proof alongside
+actual template builds, imported helper hashes, native stage inheritance, exact
+image digests, authenticated account/Git permissions and controller health.
+`aoc-probe-v1` always takes the read-only qualification path; it cannot select a
+puzzle. Only activate from saved readback evidence.
+
+Year initialization uses a CTO task with `schema: aoc-bootstrap-year-v1` and the
+explicit year. It requires an empty day pool, takes integration exclusion,
+initializes the year/CI once from `0000`, and records a `bootstrap` document. It
+never submits. After 2017 is complete, pause/drain, bootstrap 2018, configure its
+project/window, qualify and resume. Stop after the configured 2018 finale.
+
+## Test reset and restart
+
+Both reset scopes preserve main, accepted solutions/receipts, rejected answers,
+pending POST intents, account cooldowns and monotonic fences. They drain roles,
+prove zero matching remote processes across every runtime task, and remain paused
+for qualification/resume. Soft reset reuses the known day workspace. Hard reset
+retains that workspace as quarantine and creates a new branch at the last
+published predecessor; it does not delete accepted code or rewind main.
+
+```bash
+python3 operators/aoc.py reset-test plan --company COMPANY --year 2018 --scope soft --record .paperclip/operations/reset.json
+python3 operators/aoc.py reset-test apply --company COMPANY --record .paperclip/operations/reset.json --approval PLAN_HASH
+python3 operators/aoc.py reset-test verify --company COMPANY --record .paperclip/operations/reset.json
+```
+
+Use a new saved plan with `--scope hard` for workspace contamination. The hash
+must match the concrete company/year plan already authorized for execution.
+Neither reset flips generations. Uncertain POSTs remain parked for authenticated
+reconciliation and explicit operator disposition; reset is not permission to send
+again. Datastore replacement remains a separate approved recovery operation.

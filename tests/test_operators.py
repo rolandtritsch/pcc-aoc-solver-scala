@@ -267,9 +267,11 @@ class ManifestTest(unittest.TestCase):
         solver = manifest.split("  problem-solver:", 1)[1].split("  problem-submitter:", 1)[0]
         self.assertIn("model: openrouter/deepseek/deepseek-v4-pro-0813", solver)
 
-    def test_daily_selection_trigger_is_hourly(self):
+    def test_parallel_selection_trigger_is_every_minute(self):
         manifest = package.collect(ROOT)[".paperclip.yaml"]
-        self.assertIn("cronExpression: 0 * * * *", manifest)
+        self.assertIn('cronExpression: "* * * * *"', manifest)
+        self.assertIn("  parallel-selection:", manifest)
+        self.assertIn("tasks/parallel-selection/TASK.md", package.collect(ROOT))
 
 
 if __name__ == "__main__":

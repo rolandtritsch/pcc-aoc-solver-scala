@@ -23,10 +23,15 @@ from repository import ORIGIN, Repository
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("diagnose", "package", "deploy", "replace", "bind", "tools", "recover", "bootstrap", "own", "install", "credentials", "environment", "activate", "archive", "retire", "probe", "status", "explain"))
+    p.add_argument("action", choices=("diagnose", "package", "deploy", "replace", "bind", "tools", "recover", "bootstrap", "own", "install", "credentials", "environment", "activate", "archive", "retire", "probe", "status", "explain", "reset-test", "configure-parallel"))
     p.add_argument("phase", nargs="?", choices=("plan", "apply", "verify"), default="plan")
     p.add_argument("--company")
     p.add_argument("--issue", help="Exact issue id for explain")
+    p.add_argument("--year", type=int, default=2018)
+    p.add_argument("--end-day", type=int, default=25)
+    p.add_argument("--parallel-days", type=int, default=3)
+    p.add_argument("--project")
+    p.add_argument("--worker-environments", nargs="+")
     p.add_argument("--name")
     p.add_argument("--record", type=Path)
     p.add_argument("--package", type=Path)
@@ -42,7 +47,7 @@ def parser():
     p.add_argument("--repository", type=Path, help="Operator's clean solution checkout for ownership transfer")
     p.add_argument("--infra", type=Path, default=ROOT.parent / "pulumi-paperclip")
     p.add_argument("--stack", default="rolandtritsch/paperclip/paperclip")
-    p.add_argument("--scope", choices=("workspace", "progress", "runtime-efs", "controller-efs", "database", "instance"))
+    p.add_argument("--scope", choices=("workspace", "progress", "runtime-efs", "controller-efs", "database", "instance", "soft", "hard"))
     p.add_argument("--path", type=Path)
     p.add_argument("--approval", help="Concrete destructive operation plan hash approved by the user")
     p.add_argument("--backup", help="Approved paired DB/key backup reference, never key contents")
@@ -87,6 +92,9 @@ def imports(args, api):
         account = (cto.get("metadata") or {}).get("aoc", {}).get("account")
         if account and cto.get("defaultEnvironmentId"):
             binding = {"environment": cto["defaultEnvironmentId"], "account": account}
+            parallel = (cto.get("metadata") or {}).get("aoc") or {}
+            if parallel.get('parallelDays') and parallel.get('projectId'):
+                binding['parallel'] = {k: parallel[k] for k in ('parallelDays','year','endDay','projectId','workerEnvironments')}
     plan = {"company": args.company, "name": args.name, "package": package,
             "generation": generation or str(uuid.uuid4()), "binding": binding,
             "oldCompany": args.company if args.action == "replace" else None}
@@ -160,6 +168,11 @@ def imports(args, api):
     if plan.get("binding"):
         step(args, record, "binding", lambda: bind(api, company, plan["binding"]["environment"],
             plan["generation"], plan["package"]["packageHash"], plan["binding"]["account"]))
+    if (plan.get('binding') or {}).get('parallel'):
+        from parallel import configure
+        config = plan['binding']['parallel']
+        step(args, record, 'parallel', lambda: configure(api, company, config['projectId'],
+            config['workerEnvironments'], config['year'], config['endDay'], config['parallelDays']))
     return {"company": company, "generation": plan["generation"], "packageHash": plan["package"]["packageHash"],
             "next": "bind credentials/environment, verify runtime, transfer owner, then enable; company remains paused"}
 
@@ -184,6 +197,17 @@ def main(args):
     if args.action == "bootstrap":
         return infrastructure(args, None)
     api = Api.local()
+    if args.action == 'configure-parallel':
+        from parallel import configure
+        if not args.company or not args.project or not args.worker_environments:
+            raise Blocked('Parallel configuration requires company, project and worker environments')
+        if args.phase != 'apply':
+            return {'company':args.company,'project':args.project,'parallelDays':args.parallel_days,
+                    'workerEnvironments':args.worker_environments,'year':args.year,'endDay':args.end_day}
+        return configure(api,args.company,args.project,args.worker_environments,args.year,args.end_day,args.parallel_days)
+    if args.action == 'reset-test':
+        from reset import dispatch
+        return dispatch(api, Infrastructure(args.infra, args.stack), args)
     if args.action in ('status', 'explain'):
         if not args.company:
             raise Blocked('Explicit company required')

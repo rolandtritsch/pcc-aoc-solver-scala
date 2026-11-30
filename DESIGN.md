@@ -1,135 +1,114 @@
-# Restartable AoC company
+# Parallel AoC company
 
-## Decisions
+## Decisions and scope
 
-Agreed November 22, 2026. Keep CTO, Gatherer, Solver, and Submitter. Remove
-Reviewer, source auditing, and algorithm assessment. Keep the Solver's
-first-principles instruction; do not claim independently audited provenance.
-Authorize one day at 06:00 UTC, with sequential parts and no interval
-heartbeats. Failed attempts wait for another daily or manual authorization.
+Keep CTO, Gatherer, Solver and Submitter. The latest execution authorization
+requires three eligible days in flight and completion through 2018 day 25.
+Complete the remaining 2017 work with the same bounded pipeline, then configure
+the 2018 project. Parts remain sequential; the final day waits for every earlier
+day in its year. The calendar remains 2015–2025; the configured window bounds
+actual authorization. Never infer permission for a later year from an empty queue.
 
-Use the dedicated Fargate SSH runtime. Import company code separately from
-the tools image through a board-authenticated API wrapper. Do not add S3 or
-modify Paperclip. Canonical operator skills live in this repository and are
-linked into local Codex discovery, never imported into the company.
+The Solver derives solutions from official material and personal input. No
+Reviewer, source audit or algorithm assessment is performed or claimed.
+Operators retain company deployment, infrastructure and recovery authority.
 
-## Authority and durability
+## Authority and durable facts
 
-| Fact | Authority |
+| Concern | Authority |
 | --- | --- |
-| Published code/material | GitHub commit |
-| Acceptance and accepted answer | Recognized, authenticated AoC page |
-| Current authorization/stage | Current company's Paperclip documents/tasks |
-| Execution files | Disposable runtime checkout |
+| Published solutions and acceptance receipts | GitHub commits and `.aoc/progress.json` |
+| Accepted answer and completion | Recognized, authenticated AoC page |
+| In-flight capacity and execution ownership | Persistent EFS admission registry |
+| Execution projections and wakeups | Paperclip issues, documents and runs |
+| Execution files | Verified native day workspace and remote run directory |
 
-`.aoc/progress.json` in the solution repository stores versioned per-part
-completion records bound to account, solution commit, verification hashes,
-and site evidence. It replaces `LAST.md`. A corrupt index blocks ordinary
-execution and requires explicit reconstruction. Missing entries are recovered
-by verifying existing committed solutions against authenticated accepted
-answers. A missing index starts reconciliation at the first configured part.
-Historical reconciliation is not a source audit.
+Acceptance records bind account, part, candidate commit, file hashes, positive
+verification and site evidence. Integration preserves the original candidate
+commit and records the merge publication separately. A later progress commit
+is not a reason to require obsolete HEAD equality. Missing or corrupt evidence
+is reconciled explicitly, never fabricated from filenames or a stored cursor.
 
-Only published solutions must survive destructive resets. Unfinished work and
-Paperclip history may be lost. Backups used for instance restoration must pair
-the database with its encrypted-vault master key. A fresh reset instead needs
-credentials provisioned again. No token, cookie, private key, or raw input is
-included in release records or operation journals.
+## Scheduling and stage handoff
 
-## Execution
+The minute routine wakes a deterministic CTO occurrence. It reconciles existing
+reservations and controls, reserves remaining capacity atomically, creates each
+missing control and first child with stable identity, and finishes its decision.
+Integration is a separate CTO issue so the occurrence never waits for a JVM build.
 
-The CTO's deterministic engine alone assigns stages. A stage identity includes
-company generation, authorization, year/day/part, stage, and attempt. Task
-creation uses idempotency keys; mutable documents use base-revision checks.
-Specialists persist a result, finish their task, and notify the CTO's control
-task. Continuation can finish the authorized day but cannot select another.
+A day occupies a slot from reservation through verified integration. Queued,
+blocked and integrating days count. Expiry alone cannot free capacity: a stopped
+holder and its journals must be reconciled before a newer fence takes over.
+Running stages renew independently of model output every 30 seconds, with a
+180-second TTL. Fence counters survive release, reset and process replacement.
+Each reservation selects one of three explicit task SSH environments.
 
-Stages are gather, solve, submit, accepted; verification is a mandatory helper
-inside solve/publication and submission. Failures distinguish rejected,
-blocked, and uncertain. Persist submission intent before POST. A lost response
-is uncertain and must reconcile against the site before any further POST.
-Explicit rate limits permit two retries, respecting the server delay. Read
-requests use three bounded attempts; identity/authentication/Git conflicts
-stop immediately. The noncomputational final part is a separate site-driven
-interaction with prerequisite checks, never an invented answer.
+Every continuation selects its waking control. Each day has one Paperclip
+execution workspace/branch, inherited sequentially by distinct stage issues
+and remote run directories. Verify the adapter's remote mapping, origin, branch,
+base ancestry, expected predecessor commit, live owner and allowed dirty files.
+No silent fallback clone or automatic destruction of unexplained work is allowed.
+Wait for the predecessor's adapter restoration before starting its successor.
 
-Paperclip stages a dispatch directory and its selected managed runtime skill.
-The image launcher verifies the imported release manifest and starts its
-entry point. Solution checkouts are outside the staged/restored tree. Each
-attempt starts from verified remote main; unexpected local work is preserved
-and blocks reuse. No automatic arbitrary outgoing-commit push or force push.
+Gatherer, Solver and Submitter run in order for each part. Existing candidates
+are mechanically verified before Solver dispatch; unverifiable code is preserved
+as `RECONCILE_FAILED`. Historical acceptance with missing code uses first-principles
+backfill and a compare-only Submitter. Accepted answers never enter Solver input.
+Finale part 2 skips Solver and uses only the site's own recognized interaction.
 
-A runtime-wide file lock serializes mutations. `.aoc/owner.json` binds the
-repository to one company generation. Every publication and submission
-checks the live owner. Replacement drains old runs before ownership transfer;
-old credentials are retired. A shared runtime lock is not a distributed lock
-across independently provisioned runtimes; operators must not activate two
-runtime services for the same solution repository.
+## Verification, submission and integration
 
-Build helpers run foreground `sbt --server` with a short IPC directory, avoiding
-Paperclip's long XDG paths and persistent thin-client server processes. Live
-private diagnostics remain readable during builds; raw stderr is not posted.
+The guarded publisher formats approved paths, runs positive assigned-day tests,
+checks the exact runner answer, commits/pushes the assigned day branch, verifies
+remote parity and persists its commit-bound receipt. A model exit without that
+receipt is incomplete. Day workers never publish main or progress.
 
-Verification requires formatting, positive executed assigned-day tests, full
-year tests via `testOnly *`, and exactly one answer for the assigned part.
-Receipts identify the solution commit and relevant year/input/build hashes.
-Later progress commits may advance main: verify ancestry and relevant hashes,
-not obsolete equality of solution commit and current HEAD.
+Submitter has one slot plus an account-wide lock, journal and cooldown across
+generations. Persist intent to both EFS and Paperclip before POST. Recheck owner,
+fence, receipt, authenticated site state and account cooldown immediately before
+sending. Compare-only never posts. A lost response or pending intent remains
+uncertain through retry, reset and replacement; fencing cannot undo an HTTP POST.
+Rejected answers remain recorded and cannot be reposted unchanged.
 
-## Releases and operations
+The integrator alone publishes main/progress. It snapshots a bounded ready batch,
+validates immutable receipts, merges day branches sequentially in a disposable
+candidate, reruns each day and the full-year suite, commits progress once, and
+pushes only after all gates pass. Independent conventional runner registrations
+may use an exact three-way block merge; competing edits to one day, shared code,
+or unknown runner structure remain conflicts. No force push is allowed.
 
-The import wrapper packages an explicit allowlist and submits complete helper
-files, bypassing the CLI's Markdown-oriented collector. Use the global
-board-authorized import API for replacement: company-scoped safe imports
-reject replace collisions. Preview, apply paused, reconcile bindings, and
-read back skills/configuration before activation. Staged secret declarations
-are optional at import because agent keys cannot exist before agent creation;
-the operator readiness gate requires real bindings. Existing instruction entries
-are reconciled through the canonical revision API, and routines are reconciled
-separately to avoid duplicate imports. Rollback imports an earlier
-saved package. Supporting files are Python-interpreted, not chmod-dependent.
+A batch journal records expected main, branch tips, candidate, verification and
+publication state. After an ambiguous push or failed API projection, recover
+from remote ancestry and receipts without merging twice. Release slots and finish
+controls only after remote publication is verified. Refill immediately afterward.
 
-The complete runtime skill also carries the pinned `0000` template and initial
-CI workflow for empty-repository recovery. Its source revision is recorded in
-`assets/template-source.json`; do not copy puzzle solutions into that bundle.
+## Runtime, releases and recovery
 
-The tools image contains the pinned toolchain and a small versioned launcher,
-not company helpers. Tools changes publish an immutable digest; ordinary
-company-code fixes only import. A release record binds package commit/hash,
-tools digest, controller image, and launcher compatibility. Dirty source
-releases are identifiable and cannot be mistaken for committed releases.
+The tools image carries a pinned toolchain and small launcher; workflow Python
+comes from the imported runtime skill. Qualify the immutable image digest and
+package hash together. ECS metadata supplies a container-local task identity,
+per-task caches and per-run sbt server/global directories. Shared SSH host-key
+initialization is locked; the same pinned host key serves all three workers.
+Cleanup may stop only the completed run's own sbt processes.
 
-Operator commands share plan/apply/verify and private resumable journals:
+Import remains paused. Reconcile canonical instructions/routine, company-local
+credentials, standing role keys, environment and current window. Prove actual
+helper delivery, Git authorization, template execution, native SSH handoff,
+cross-task EFS ownership, physical task identity and final infrastructure health
+before activation. The controller runs at 8 vCPU/16 GB; preserve the verified live
+RDS medium class. Three runtime tasks each retain 2 vCPU/8 GB.
 
-| Operation | Boundary |
-| --- | --- |
-| Diagnose | Read source/import/image/storage/task state |
-| Deploy | Import complete company package, preserve identity |
-| Replace company | Pause triggers/agents, drain, prepare replacement, rebind, transfer ownership, archive old company |
-| Deploy tools | Build/publish digest, preview/apply Pulumi, wait for real rollout |
-| Recover | Resume results, quarantine workspaces, or prepare an explicit storage/instance reset |
+Soft/hard test resets use saved plans and verified remote stop. Both preserve
+accepted solutions/receipts, rejected-answer history, pending POST intents,
+cooldowns and monotonic fences. Soft reset reuses the known workspace. Hard reset
+retains that workspace as quarantine and forks from the last published predecessor.
+Neither rewinds main, resets AoC acceptance nor flips generations. Storage recovery
+is a separate operator boundary; database restoration requires its matching vault
+key. Replacement drains old runs before owner transfer and retires old credentials.
 
-Destructive reset plans enumerate resources and other companies. Approval
-must name the concrete reset. Never automatically escalate a workspace fix
-to EFS/database replacement. Runtime EFS replacement loses host identity and
-requires authenticated repinning. Controller EFS/database operations affect
-the whole instance and must preserve or deliberately replace vault identity.
+The detailed [execution plan][plan], [operator procedures][operations] and versioned
+release receipts distinguish local proof, live qualification and actual completion.
+The legacy serial entry path remains for saved-release rollback during cutover.
 
-## Qualification and rollout
-
-1. Exercise import resource delivery, schema contracts, and isolated Git
-   workspaces locally; test real crash boundaries and duplicate continuation.
-2. Test empty/existing repositories, missing/corrupt index, account mismatch,
-   changed code, dirty/diverged work, rejected and ambiguous submissions.
-3. Preview a paused replacement company. Verify exact four-role roster,
-   per-agent credentials/environment, one 06:00 UTC trigger, and zero runs.
-4. Build the new launcher image once; verify ECS completion, actual task
-   digest, SSH host identity, imported helper hashes, and real template tests.
-5. Reconcile existing solutions, cut over ownership, then enable the schedule.
-6. Demonstrate tools rollback and company-only rollback. Qualify full reset
-   and fresh bootstrap in a disposable stack, never production by default.
-
-Measure normal selection separately from cold start and reconciliation; target
-under one minute for ordinary no-build selection. Local tests do not establish
-live timing, live delivery, or successful disaster recovery. Track unexecuted
-qualification explicitly in the release record.
+[plan]: docs/2026-11-30_parallel-solver-plan.md
+[operations]: operators/OPERATIONS.md

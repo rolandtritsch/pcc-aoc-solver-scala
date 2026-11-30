@@ -16,3 +16,10 @@ never submits a second time. Failures remain on the assigned stage with an
 explicit unblock action.
 
 Do not change these imported files in a run. Operators publish another release.
+
+
+Parallel workers use their assigned native Paperclip workspace and branch;
+coordinator/integrator checkouts are separate. Do not create a replacement clone
+when workspace verification fails. Holders renew independently of model output,
+and publication/submission recheck the current fence and live repository owner.
+Only integration writes main/progress. Runtime failures preserve partial work.
