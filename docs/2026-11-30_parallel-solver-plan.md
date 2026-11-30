@@ -819,3 +819,66 @@ This plan deliberately favors **one scheduler, bounded parallelism, explicit wor
 5. forgetting to rebind company-scoped secrets after the generation flip.
 
 If those five are handled, the rest is mostly mechanical extension of the existing receipt/lease/status machinery.
+
+---
+
+## Appendix: Independent Verification Findings (2026-11-30 review)
+
+- Date: 2026-11-30
+- Status: review of the plan above; no runtime code, manifests, or infrastructure changed
+- Method: three independent read-only agents fact-checked this plan's claims against the live sources it cites (`paperclip/`, this repo, `pulumi-paperclip/`); a fourth verified the cited public GitHub issue numbers against `github.com/paperclipai/paperclip`
+
+### A.1 Verified — what this plan got right
+
+- Paperclip concurrency claims (§2.1) are all confirmed against source: `AGENT_DEFAULT_MAX_CONCURRENT_RUNS = 20` (`constants.ts:86`), clamp/forced-to-1 logic (`timer-policy.ts`), `AgentRunSlotsFull` admission (`run-slot-admission.ts`), and the execution-admission module's own docstring confirming "nothing enforces the maximum" for project-level `maxConcurrentTasks`. There genuinely is no global cross-agent concurrency cap in Paperclip — this plan's choice to enforce the `AOC_PARALLEL_DAYS` cap in a CTO-owned deterministic module, rather than relying on Paperclip, is correct given that fact.
+- `enableIsolatedWorkspaces` vs. `enableWorktreeRunExecution` (§2.3) are correctly distinguished as different features (`feature-catalog.ts`) — a subtle distinction that would be easy to get wrong and matters for §7.1.
+- Paperclip does not auto-merge (`execution-workspaces.ts`: `merged_via_pr` / `merged_by_ancestry` / `unmerged` / `unknown`) — confirmed. The explicit integrator design (§5.1, §7.5) is necessary, not optional.
+- Every claim about the *current* serial pcc-aoc-solver-scala code (§1.4) is confirmed exactly as stated, including: the single-control-task `Blocked` check (`workflow.py:56-57`), first-unsolved-only selection (`aoc_repair.py` `next_unsolved()`), the global host-wide `flock` (`common.py` `lock()`, `entry.py:68`), main-only checkout/push (`repository.py`), the dead/unused `FileLeaseStore` (`aoc_state.py`), compare-only submit logic (`stages.py`), no-blind-POST-retry (`aoc_site.py`), and the exact `.paperclip.yaml` state described (4 roles, models, paused routine, and the stale `0 6 * * *` docs vs. the live hourly cron — this plan's own observation about live-state drift is itself confirmed accurate).
+- All infrastructure claims (§10) are confirmed: controller 4→8 vCPU is a small, localized config+wiring change (`Pulumi.paperclip.yaml`, `config.py`, `compute.py`); RDS micro→small likewise; runtime 2 vCPU/8 GB is genuinely **hardcoded** today (`aoc_runtime.py`), not config-driven; desired count 1→3 is a one-line config default change; `PAPERCLIP_SERVER_METRICS` is genuinely absent today; Cloud Map `MULTIVALUE` DNS is confirmed; EFS persistence across task replacement is confirmed and already documented in `pulumi-paperclip`'s own `AGENTS.md`.
+- `docs/2026-11-25_refactor-analysis.md` is a consistent precursor to this plan; no contradictions found between the two.
+- 11 of 12 cited public GitHub issue numbers are confirmed real and on-topic (see A.3).
+
+### A.2 Gaps found — not currently in this plan
+
+1. **CTO checkout collision.** `entry.py:66` derives a single `control-<generation>` workspace name for every CTO run, regardless of which day it is servicing. Once multiple day-control issues exist concurrently, every CTO continuation — the scheduler tick and every in-flight day continuation — shares one working directory/branch state. §6.1's file-change table does not mention this. It must be fixed (e.g., name the checkout per day/spec, not per generation) before fan-out can work at all; this belongs alongside the five traps already listed in §17.
+2. **sbt-lock-safety argument depends on the lock this plan removes.** `common.py:84-102`'s orphan-sbt-server cleanup logic reasons explicitly from "the real mutation lock already serializes every sbt invocation host-wide." §6.1 removes that global lock but does not flag that this safety argument needs re-validation (or a replacement invariant) once 3 sbt processes can run concurrently on the same host/EFS.
+3. **Existing tests assert today's serial invariants.** `test_workflow.py`, `test_aoc_repair.py`, `test_entry.py`, and `test_runtime.py` currently assert single-control-task behavior, first-match-only selection, and global-lock usage — all of which this plan makes false. §6.1's generic "`tests/`: New/updated unit tests" line doesn't call out that these four files need rewriting, not just additive new tests; otherwise CI can stay green on now-incorrect assumptions. **Flagged as a P0 prerequisite — not started as part of this review.**
+4. **`existingBranch` is misattributed to `project.ts`.** §6.2/§7.1 imply it is a project-level workspace-strategy field; it is actually issue-level only (`issue.ts`, gated by `workspaceStrategy.type === "git_worktree"` and `isolated_workspace` mode). Minor, but would send an implementer looking in the wrong file.
+5. **Workspace reuse policy is understated.** `workspace-preparation.ts` has real stateful freshness/reuse logic, not simply "realize a fresh worktree." The per-day leasing design (§5.1, §9) should explicitly account for Paperclip potentially reusing a stale prior worktree for the same branch/issue, not just fresh creation.
+6. **The runtime shell/Docker layer is missing from the change table.** `runtime/entrypoint.sh` symlinks `.cache`/`.sbt`/`.ivy2` to **fixed, shared** EFS paths at container boot — identical for every task. §6.3's per-run cache isolation only lists Python script changes; the actual shared-path problem lives in `entrypoint.sh`/the Dockerfile, which §6.1/§6.2 don't list as files to change.
+7. **SSH host-key generation race.** `entrypoint.sh` generates the SSH host key only if absent, with no lock. With `desired_count=3` and all tasks booting concurrently (first deploy or scale-out) against the same EFS, two tasks can race `ssh-keygen` on the same file.
+8. **No per-task identity is wired in today.** The runtime container only receives `AOC_SSH_PUBLIC_KEY`; nothing injects an ECS task id. The per-task paths proposed in §6.2/§6.3 (`/tmp/aoc-sbt-<task-id>`, `/workspaces/aoc/runs/<task-id>`) have no actual identifier to key off yet — this needs either a new Pulumi-templated env var or a Fargate task-metadata-endpoint query, and isn't currently listed as an infra change.
+9. **Cloud Map custom health check may be a no-op.** `health_check_custom_config` with `failure_threshold: 1` requires the task to actively report health via the Cloud Map API; nothing in `entrypoint.sh`/`launch.py` does this today. Worth confirming before relying on `MULTIVALUE` DNS to route around an unhealthy task among the 3.
+
+### A.3 GitHub issue citation verification
+
+Repo confirmed real: `github.com/paperclipai/paperclip` (public). 11 of 12 cited issue numbers check out; one is miscited.
+
+| # | Status | Note |
+|---|--------|------|
+| #8804 | CONFIRMED | Proposes `companies.runtime.maxConcurrentAgents`; closed, no shipped behavior. |
+| #14564 | CONFIRMED | "Nothing above it aggregates"; workaround `maxConcurrentRuns: 1` on shared-connection agents. |
+| #5854 | CONFIRMED (partial) | PR real, closed, "add global concurrent Claude process cap" — concept confirmed; exact env var name/default=5 not independently verifiable from the fetched snippet. |
+| #7926 | CONFIRMED | `coalesce_if_active` doesn't coalesce against a `blocked` open occurrence — matches claim. |
+| #9348 | **MISMATCH** | Real issue, but about an agent stuck "running" after exit 0 — unrelated to the stuck-occurrence/coalesce topic it's cited for in §2.4. Wrong issue number attached to that claim. |
+| #6955 | CONFIRMED | Exact figures match: 130-minute heartbeat → 235 queued runs → 14× load. |
+| #3722 | CONFIRMED | Nested `paperclipai heartbeat run` hangs indefinitely. |
+| #18663 | CONFIRMED | Failed `git worktree add` leaves partial state needing cleanup. |
+| #16346 | CONFIRMED | SSH-environment agents stuck "pausing" indefinitely. |
+| #14053 | CONFIRMED | Session reset doesn't reset ACP agents; next run resumes same provider session. |
+| #12411 | CONFIRMED (loosely) | Real board-only-cancel auth bug, framed as an OpenAPI-doc mismatch rather than purely "self-cancel is board-only" — same bug class. |
+| #14361 | CONFIRMED | "heartbeat-run cancel returns 403 to the run's own agent" — direct match. |
+
+Blog/docs sources all confirmed verbatim: `paperclip.ing/solutions/coding-agents/`, `paperclip.ing/blog/claude-code-git-worktrees/`, and discussion #2556 ("Guidance for Git Worktrees?" — random history points, unset-project clobbering, test-discovery pollution, "30 of them now" cleanup problem).
+
+**Action:** §2.4 should either find the correct issue number for the "stuck occurrence swallows triggers" claim (since #7926 alone may already fully cover it) or drop the second (#9348) citation, rather than leave a mismatched reference in a document other engineers will treat as evidence.
+
+### A.4 The Ugly
+
+This plan's own §17 lists five implementation traps; the verification passes above found *additional* traps of the same shape (CTO checkout collision, an invalidated lock-safety argument, shared `entrypoint.sh` caches, an SSH keygen race) — exactly the "incremental patches to this shape have repeatedly produced stale-workspace/generation-drift bugs" failure pattern this plan's own executive summary (§0) warns about. This suggests the "chosen direction" still underestimates how much of the **runtime image/shell layer**, not just the Python workflow package, needs rework before 3-way parallelism is safe. Separately, running a full-year `testOnly *; runMain` batch verification (`publication.py`) across 3 sbt processes against the same EFS-backed cache simultaneously is a contention risk this plan doesn't size — likely a performance problem rather than a correctness one, but untested.
+
+### A.5 Three suggestions for improvement
+
+1. **Add a "runtime image & shell script changes" row to §6.1/§6.3** — list `runtime/entrypoint.sh`, the Dockerfile, and `launch.py` changes needed for per-task cache isolation and lock-safe SSH host-key generation. These are prerequisites for 3-way parallelism and are currently invisible in this plan's own change table.
+2. **Add a "mechanical collision survey" step before P1** (ahead of any scheduler/lease code): fix the CTO's per-day checkout naming in `entry.py`, re-validate (or redesign) the sbt-orphan-cleanup safety argument once the global lock is removed, and inventory which of the four existing test files need rewriting vs. net-new tests. (Flagged as a prerequisite only; not started as part of this review.)
+3. **Add a "per-task identity" infra sub-task to Phase 1/§6.2**: inject an ECS task id (via a Fargate task-metadata-endpoint query in `entrypoint.sh`, or a Pulumi-templated env var), and make the cache/SSH-host-key bootstrap race-safe (flock around `ssh-keygen`, per-task-id cache dirs). Without this, "3 Fargate tasks" is infrastructure sizing without actual concurrency safety.
