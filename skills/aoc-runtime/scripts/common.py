@@ -94,7 +94,7 @@ def command(cwd, args, timeout=900):
             # invocations host-wide, so shutting down ALL sbt servers here
             # can never kill a concurrently active one of ours. Best-effort:
             # a cleanup failure must never mask the real command's outcome.
-            if args[0] == "sbt":
+            if args[0] == "sbt" and int(os.environ.get("AOC_PARALLEL_DAYS", "1")) == 1:
                 try:
                     subprocess.run(["sbt", "shutdownall"], cwd=cwd, timeout=30,
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -151,3 +151,36 @@ def lock(root):
                 # overlap should self-clear well within this bounded wait.
                 time.sleep(attempt + random.uniform(0, 0.5))
         yield
+
+
+@contextlib.contextmanager
+def named_lock(root, name):
+    """Stable short coordination lock; contention leaves state untouched."""
+    path = Path(root) / 'locks' / (digest(name) + '.lock')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'a') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise LockContention('Coordination operation already active') from error
+        yield
+
+
+def cleanup_run_sbt(run_id, server_dir):
+    """Stop only this completed run's detached sbt JVMs, never another run."""
+    if not run_id or not server_dir or not server_dir.startswith('/tmp/aoc-sbt-'):
+        return
+    for path in Path('/proc').iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            if path.stat().st_uid != os.getuid():
+                continue
+            env = dict(item.split(b'=', 1) for item in (path / 'environ').read_bytes().split(b'\0') if b'=' in item)
+            cmd = (path / 'cmdline').read_bytes()
+            if (env.get(b'PAPERCLIP_RUN_ID') == run_id.encode()
+                    and env.get(b'SBT_GLOBAL_SERVER_DIR') == server_dir.encode()
+                    and b'sbt' in cmd and (path / 'comm').read_text().strip() == 'java'):
+                os.kill(int(path.name), signal.SIGTERM)
+        except (OSError, ValueError):
+            continue

@@ -1,5 +1,21 @@
 # Lessons learned
 
+## Parallel cutover in progress (November 30)
+
+The parallel path is selected only when `AOC_PARALLEL_DAYS > 1`; the legacy
+serial path remains for the old generation while it finishes 2017. During
+cutover, repair the old company from its saved serial release, never by
+accidentally importing a parallel manifest into it. The new company remains
+paused until the image, imported package, native workspace handoff, EFS
+admission and task identities are qualified together. Runtime workflow code
+is imported; tools-image publication alone does not deploy these helpers.
+
+The parallel path uses a persistent admission registry, exact waking-control
+dispatch, native per-day workspaces with sequential stage inheritance, and
+a single main/progress integrator. Unknown workspace state and uncertain
+POSTs are preserved. See the [parallel plan][parallel-plan] and versioned
+release receipts for current qualification rather than historical counts.
+
 ## Current implementation policy (November 22 refactor)
 
 The user explicitly superseded the historical review requirements below:
@@ -771,3 +787,5 @@ preserving the reasoning, not just the outcome:
 [decisions]: artifacts/decision-log.md
 
 [DESIGN.md]: DESIGN.md
+
+[parallel-plan]: docs/2026-11-30_parallel-solver-plan.md

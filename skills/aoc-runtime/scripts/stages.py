@@ -43,7 +43,7 @@ def gather(repo, site, assignment):
 
 
 def submit(repo, site, assignment, receipt, checkpoint, persist=lambda value: None, sleep=time.sleep,
-           rejected_answers=()):
+           rejected_answers=(), gate=None):
     year, day, part = (assignment[k] for k in ("year", "day", "part"))
     identity(year, day, part)
     repo.assert_owner()
@@ -96,6 +96,8 @@ def submit(repo, site, assignment, receipt, checkpoint, persist=lambda value: No
         data = urlencode({"level": part, "answer": receipt["answer"]}).encode()
     for retry in range(3):
         repo.assert_owner()
+        if gate:
+            gate.before_post(receipt)
         state = {"outcome": "intent", "attempt": retry, "at": now()}
         write_json(checkpoint, state)
         persist(state)  # Must reach Paperclip before a non-idempotent POST.
@@ -103,7 +105,7 @@ def submit(repo, site, assignment, receipt, checkpoint, persist=lambda value: No
             outcome, text, delay = verdict(site.fetch(year, day, "/answer", data))
         except Exception:
             outcome, text, delay = "uncertain", "Submission transport uncertain", None
-        state = {"outcome": outcome, "verdict": text, "at": now(), "attempt": retry}
+        state = {"outcome": outcome, "verdict": text, "at": now(), "attempt": retry, "delay": delay}
         write_json(checkpoint, state)
         persist(state)
         if outcome == "rate_limited" and retry < 2:

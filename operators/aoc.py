@@ -23,9 +23,10 @@ from repository import ORIGIN, Repository
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("diagnose", "package", "deploy", "replace", "bind", "tools", "recover", "bootstrap", "own", "install", "credentials", "environment", "activate", "archive", "retire", "probe"))
+    p.add_argument("action", choices=("diagnose", "package", "deploy", "replace", "bind", "tools", "recover", "bootstrap", "own", "install", "credentials", "environment", "activate", "archive", "retire", "probe", "status", "explain"))
     p.add_argument("phase", nargs="?", choices=("plan", "apply", "verify"), default="plan")
     p.add_argument("--company")
+    p.add_argument("--issue", help="Exact issue id for explain")
     p.add_argument("--name")
     p.add_argument("--record", type=Path)
     p.add_argument("--package", type=Path)
@@ -183,6 +184,14 @@ def main(args):
     if args.action == "bootstrap":
         return infrastructure(args, None)
     api = Api.local()
+    if args.action in ('status', 'explain'):
+        if not args.company:
+            raise Blocked('Explicit company required')
+        from status import status, explain
+        if args.action == 'explain':
+            if not args.issue: raise Blocked('Explain requires --issue')
+            return explain(api, args.company, args.issue)
+        return status(api, args.company, args.repository, Infrastructure(args.infra, args.stack))
     if args.action == "diagnose":
         companies = api.request("GET", "/companies")
         if not args.company:

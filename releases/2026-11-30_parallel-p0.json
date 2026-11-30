@@ -1,0 +1,94 @@
+{
+  "company": "356ad4ca-5214-442b-979a-449276dccd13",
+  "concurrentBootstrap": {
+    "concurrentBoots": 2,
+    "distinctTaskCaches": true,
+    "sharedHostKeyStable": true
+  },
+  "date": "2026-11-30",
+  "generation": "104895c0-64f5-4000-b17b-abd26b8c772e",
+  "imageDigest": "sha256:b90969528f419994eee17c8ecc7b2d3f4f91b72b439a7b7275de9fc6eaaef34c",
+  "limitations": [
+    "No parallel puzzle run yet",
+    "Cross-task EFS and replaced-task qualification remain pending",
+    "Infrastructure preview passed; rollout not yet applied",
+    "Serial generation is draining a running day19 Solver before infrastructure changes"
+  ],
+  "localVerification": {
+    "compileall": "passed",
+    "diffCheck": "passed",
+    "nativeWorkspaceTests": 5,
+    "realGitRecoveryTests": 4,
+    "result": "passed",
+    "unitTests": 175
+  },
+  "phase": "P0 transport and local contracts; implementation in progress",
+  "schema": 1,
+  "workspaceProofs": [
+    {
+      "branch": "aoc/qualification/transport-a",
+      "controllerCwd": "/paperclip/instances/default/aoc-qualification-worktrees/aoc/qualification/transport-a",
+      "inputCommit": "bf17bca1805743818f862da4b1a8be44416c58ad",
+      "issueId": "56d7c77f-31fc-4ade-804b-570120ce8b5c",
+      "marker": "gather-a",
+      "outputCommit": "72874177c9f316bc87da76c79f708f472420693d",
+      "remoteCwd": "/workspaces/agents/.paperclip-runtime/runs/4ad20496-bcee-4eb3-aa4f-e24adf08279c/workspace",
+      "runId": "4ad20496-bcee-4eb3-aa4f-e24adf08279c",
+      "schema": "aoc-workspace-proof-v1",
+      "taskId": null,
+      "workspaceId": "b971b018-abc5-4fc0-9541-2f97cb9c45d7"
+    },
+    {
+      "branch": "aoc/qualification/transport-a",
+      "controllerCwd": "/paperclip/instances/default/aoc-qualification-worktrees/aoc/qualification/transport-a",
+      "inputCommit": "72874177c9f316bc87da76c79f708f472420693d",
+      "issueId": "565c6891-e97d-4fcb-a1be-643541fb93de",
+      "marker": "solve-a",
+      "outputCommit": "339e1db0a226f9e93fd0dbe529a8ebe544145b84",
+      "remoteCwd": "/workspaces/agents/.paperclip-runtime/runs/8592d438-0ef4-4bea-96bf-1e23fe5ea0da/workspace",
+      "runId": "8592d438-0ef4-4bea-96bf-1e23fe5ea0da",
+      "schema": "aoc-workspace-proof-v1",
+      "taskId": null,
+      "workspaceId": "b971b018-abc5-4fc0-9541-2f97cb9c45d7"
+    },
+    {
+      "branch": "aoc/qualification/transport-a",
+      "controllerCwd": "/paperclip/instances/default/aoc-qualification-worktrees/aoc/qualification/transport-a",
+      "inputCommit": "339e1db0a226f9e93fd0dbe529a8ebe544145b84",
+      "issueId": "b243cfb0-5dd0-4d09-8305-3d1982fe4cfe",
+      "marker": "submit-a",
+      "outputCommit": "13b4ac2177248716f6d44b4429d9140234df00df",
+      "remoteCwd": "/workspaces/agents/.paperclip-runtime/runs/0cdf2014-e528-474a-b461-de27f405edf1/workspace",
+      "runId": "0cdf2014-e528-474a-b461-de27f405edf1",
+      "schema": "aoc-workspace-proof-v1",
+      "taskId": null,
+      "workspaceId": "b971b018-abc5-4fc0-9541-2f97cb9c45d7"
+    },
+    {
+      "branch": "aoc/qualification/transport-b",
+      "controllerCwd": "/paperclip/instances/default/aoc-qualification-worktrees/aoc/qualification/transport-b",
+      "inputCommit": "bf17bca1805743818f862da4b1a8be44416c58ad",
+      "issueId": "a3f10436-d83e-4633-af3c-dbe58530789b",
+      "marker": "gather-b",
+      "outputCommit": "9bee7f90bfc113b989c138dd76428fc458433eb5",
+      "remoteCwd": "/workspaces/agents/.paperclip-runtime/runs/1a5ae3ce-ce73-43b1-8949-40834de4ff85/workspace",
+      "runId": "1a5ae3ce-ce73-43b1-8949-40834de4ff85",
+      "schema": "aoc-workspace-proof-v1",
+      "taskId": null,
+      "workspaceId": "a808b25d-9f2e-43c3-b63b-f034c52f0893"
+    },
+    {
+      "branch": "aoc/qualification/transport-b",
+      "controllerCwd": "/paperclip/instances/default/aoc-qualification-worktrees/aoc/qualification/transport-b",
+      "inputCommit": "9bee7f90bfc113b989c138dd76428fc458433eb5",
+      "issueId": "df4f5d88-3aee-4c44-b4cd-36117acefbb5",
+      "marker": "solve-b",
+      "outputCommit": "6673fb4de2460117c59a9322e76334425fbe8904",
+      "remoteCwd": "/workspaces/agents/.paperclip-runtime/runs/c1d5bf37-9bda-4887-a96c-21e647610dfd/workspace",
+      "runId": "c1d5bf37-9bda-4887-a96c-21e647610dfd",
+      "schema": "aoc-workspace-proof-v1",
+      "taskId": null,
+      "workspaceId": "a808b25d-9f2e-43c3-b63b-f034c52f0893"
+    }
+  ]
+}

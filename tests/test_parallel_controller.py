@@ -1,0 +1,86 @@
+"""Exercise two live day controls and remote-restoration handoff boundaries."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'skills/aoc-runtime/scripts'))
+from parallel_controller import ParallelController
+from workflow import assignment
+
+OWNER={'company':'company','generation':'gen'}
+
+
+class Api:
+    def __init__(self):self.rows={};self.keys={};self.docs={};self.live=[]
+    def request(self,method,path,body=None):
+        if method=='GET' and path.endswith('/agents'):
+            return [{'id':n,'name':n,'status':'idle'} for n in ('Problem Gatherer','Problem Solver','Problem Submitter')]
+        if method=='GET' and path.endswith('/live-runs'):return self.live
+        if method=='GET' and path.startswith('/issues/'):return self.rows[path.rsplit('/',1)[1]]
+        if method=='PATCH' and path.startswith('/issues/'):
+            row=self.rows[path.rsplit('/',1)[1]];row.update(body);return row
+        if method=='POST' and path.endswith('/issues'):
+            key=body['idempotencyKey']
+            if key in self.keys:return self.rows[self.keys[key]]
+            ident=str(len(self.rows)+1);row={**body,'id':ident,'companyId':'company','executionWorkspaceId':'workspace-'+str(ident)}
+            self.rows[ident]=row;self.keys[key]=ident;return row
+        raise AssertionError((method,path))
+    def document(self,task,key):return self.docs.get((task,key)),None
+    def put_document(self,task,key,value):self.docs[task,key]=value.copy()
+    def finish(self,*args):raise AssertionError('No control may finish before integration')
+
+
+class Site:
+    account='account'
+    def page(self,year,day):return {'complete':2,'account':self.account}
+
+
+class ParallelControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.api=Api()
+        self.ctl=ParallelController(self.api,None,Site(),OWNER,'cto',self.tmp.name,'project')
+    def control(self,day):
+        spec={'schema':'aoc-task-v1',**OWNER,'year':2018,'day':day,'part':1,
+              'stage':'control','attempt':0,'attemptId':'attempt-'+str(day),'baseCommit':'base','branch':'day'+str(day),'parallel':True}
+        return self.ctl.create(spec,status='backlog')
+    def child(self,parent):
+        return next(r for r in self.api.rows.values() if r.get('parentId')==parent)
+
+    def test_childless_control_self_heals_without_duplicate_first_child(self):
+        c=self.control(1)
+        self.ctl.advance(c['id']);self.ctl.advance(c['id'])
+        children=[r for r in self.api.rows.values() if r.get('parentId')==c['id']]
+        self.assertEqual(len(children),1)
+        self.assertEqual(children[0]['status'],'todo')
+        self.assertEqual(assignment(children[0])['mode'],'compare_only')
+        self.assertNotIn('answer',assignment(children[0]))
+
+    def test_waking_second_control_never_advances_first(self):
+        first=self.control(1);second=self.control(2)
+        self.ctl.advance(second['id'])
+        self.assertNotIn((first['id'],'state'),self.api.docs)
+        self.assertEqual(assignment(self.child(second['id']))['day'],2)
+
+    def test_successor_waits_for_remote_restoration_then_consumes_tip(self):
+        c=self.control(1);self.ctl.advance(c['id']);child=self.child(c['id']);spec=assignment(child)
+        child['status']='done'
+        self.api.docs[child['id'],'result']={'outcome':'gathered','commit':'gather-output','assignment':spec}
+        self.api.live=[{'issueId':child['id']}]
+        self.ctl.advance(c['id'])
+        self.assertEqual(len(self.api.rows),2)
+        self.api.live=[];self.ctl.advance(c['id'])
+        solve=next(r for r in self.api.rows.values() if assignment(r)['stage']=='solve')
+        self.assertEqual(assignment(solve)['inputCommit'],'gather-output')
+        self.assertEqual(solve['executionWorkspacePreference'],'reuse_existing')
+        self.assertEqual(solve['inheritExecutionWorkspaceFromIssueId'],child['id'])
+
+    def test_uncertain_submission_parks_instead_of_dispatching_again(self):
+        c=self.control(1)
+        self.api.docs[c['id'],'state']={'part':1,'stage':'submit','attempt':0,'inputCommit':'candidate','parts':{}}
+        self.ctl.advance(c['id']);child=self.child(c['id']);child['status']='done'
+        self.api.docs[child['id'],'result']={'outcome':'uncertain','assignment':assignment(child)}
+        self.ctl.advance(c['id']);self.ctl.advance(c['id'])
+        self.assertEqual(len(self.api.rows),2)
+        self.assertEqual(self.api.docs[c['id'],'state']['phase'],'needs_operator')

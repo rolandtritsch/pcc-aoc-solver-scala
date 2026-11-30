@@ -1,10 +1,10 @@
 # Parallel AoC solving with Paperclip — implementation plan
 
-- Date: 2026-11-30 (revision 3 — ready for gated implementation)
+- Date: 2026-11-30 (revision 4 — implementation in progress)
 - Status: **ready for P0 implementation; fan-out/deployment blocked on the proof gates below — no runtime code, manifests, or infrastructure changed**
 - Audience: the implementer(s) who will execute P0–P7
 - Review record: appendix A retains the independent verification; A.6 records the revision 2 dispositions; A.7 records this readiness review and its remaining proof gates.
-- Scope of this review: plan changes only. Execution, live probes, company activation, infrastructure changes, and submissions are subsequent work.
+- Execution authorization: the user authorized implementation and autonomous operation on 2026-11-30, extended completion through 2018 day 25, requested three concurrent eligible days, and requested no questions. Local/runtime proof results are recorded in `releases/2026-11-30_parallel-p0.json`; deployment and completion still require verified readback.
 - Related evidence: `docs/2026-11-25_refactor-analysis.md`, `AGENTS.md`, `DESIGN.md`, `operators/OPERATIONS.md`
 
 ## 0. Executive summary
@@ -15,9 +15,9 @@ Change the AoC solver company so that **days within one year can be solved in pa
 
 1. Within a day, **part 1 is solved before part 2** (part 2's statement is locked until part 1 is accepted).
 2. The **last day of a year waits** until every other day in that year is accepted. For 2015–2024 that is day 25; for 2025 that is day 12.
-3. Initial parallelism is **at most 3 days in flight**, configurable.
+3. Maintain **3 days in flight whenever 3 are eligible**, configurable; fewer are permitted during the final-day barrier or when the remaining eligible work is smaller. Blocked/integrating days retain their slots until safely repaired or completed.
 4. The system must be **observable** (we can see what is running, what failed, and why) and **manageable** (we can reset state/agents and restart work safely).
-5. The first field test is **2018 days 01–10**, after the current company finishes 2017; the test will likely be restarted several times.
+5. The initial field test is **2018 days 01–10**, followed by completion through **2018 day 25**, after the current company finishes 2017; the test will likely be restarted several times.
 6. Half of 2018 was already solved manually in the past, so the Submitter must retain the "already accepted on the site → look up the accepted answer and compare only, never POST again" behavior.
 
 ### Chosen direction
@@ -49,7 +49,7 @@ The independent review (appendix A) found that fan-out cannot be made safe by ad
 6. **Retire the lock-dependent sbt cleanup.** `common.py:92-96` justifies `sbt shutdownall` by the global mutation lock. Once that lock is removed, cleanup must be scoped to the run's own `SBT_GLOBAL_SERVER_DIR`, or it can kill a concurrent build.
 7. **Rewrite the tests that encode serial behavior** (`test_runtime.py` lock tests, `test_entry.py` lock-contention tests, `test_workflow.py` lock-release test) and add coverage for dispatch, backlog wake, single progress writer, workspace reuse, and the runtime bootstrap.
 8. **Durable admission, not only file exclusion.** `FileLeaseStore` stores `_lease` in memory and holds `flock` for the process lifetime. New instances reset the fence to 1; `renew()` permits renewal after expiry. It cannot transfer scheduler ownership to a specialist after the scheduler exits. Replace this behavior with the persistent contract in §5.6.
-9. **Prove the SSH workspace handoff before wiring fan-out.** An API workspace `cwd` is not proof of the remote SSH path. Each stage has a distinct issue/worktree but must consume the preceding stage's published branch tip. §7.3 defines the transport probe and fail-closed behavior.
+9. **Prove the SSH workspace handoff before wiring fan-out.** An API workspace `cwd` is not proof of the remote SSH path. Each stage has a distinct issue/remote run directory but must consume the preceding stage's published branch tip. §7.3 defines the transport probe and fail-closed behavior.
 10. **Protect irreversible effects and recovery.** Define the account-wide submission journal/cooldown (§5.7), integration crash recovery (§7.5), and non-destructive resets (§9) before enabling parallel work.
 
 Until these ten are true, the plan's "3 days in flight" would be infrastructure sizing without concurrency safety.
@@ -584,7 +584,7 @@ Every day-control and stage issue must include:
 
 Setting `projectId` is mandatory. Public issue #2556 shows agents clobbering each other when the project is unset.
 
-**Stage handoff and branch ownership.** The JSON above is a policy sketch, not a ready API payload: substitute a concrete day branch and the deployed validator's supported fields. Use one durable branch per day, with distinct Paperclip stage workspaces consuming that branch sequentially. The first stage creates it from `dayBaseCommit`; later stages use the issue-level `existingBranch`/verified binding contract and the preceding stage's published output commit. A stage must not start from the original base and lose gathered files or part 1. Never attach the same local worktree concurrently to multiple issues. If the deployed API cannot support this handoff, stop at P0 and revise the design rather than invent a script checkout.
+**Stage handoff and branch ownership.** The JSON above is a policy sketch, not a ready API payload: substitute a concrete day branch and the deployed validator's supported fields. Use one durable branch per day, with one Paperclip execution workspace per day, reused by distinct stage issues and remote run directories sequentially. The first stage creates it from `dayBaseCommit`; later stages use the issue-level `existingBranch`/verified binding contract and the preceding stage's published output commit. A stage must not start from the original base and lose gathered files or part 1. Reuse the predecessor workspace with `executionWorkspaceId`, `inheritExecutionWorkspaceFromIssueId`, `reuse_existing`, and issue-level `existingBranch`. This exact API contract passed the deployed scratch proof. Never execute two stages concurrently in that same day workspace. If the deployed API cannot support this handoff, stop at P0 and revise the design rather than invent a script checkout.
 
 **Workspace resolution and reuse.** Record controller `executionWorkspaceId`, controller `cwd`, remote SSH path, ECS task id, branch, expected input commit, and output commit separately:
 
@@ -617,7 +617,7 @@ Paperclip does not auto-merge. The integrator is a deterministic module invoked 
 8. push `main` only if every step passed;
 9. verify local/tracking/live remote equality; persist the integration receipt and finish the control; only then release its slot and mark worktrees eligible for Paperclip cleanup.
 
-**Conflict policy.** A merge conflict, a failed post-merge suite, or a stale base is not auto-resolved on `main`. The integrator aborts that branch's merge, records `INTEGRATE_BLOCKED`, returns the branch to its day control for repair/rebase, and continues with the next non-conflicting branch. It never overwrites another day's code to make progress merge. The merge lock is released on every exit path.
+**Conflict policy.** Independent day registrations in the conventional `Main.scala` runner may be composed mechanically using an exact three-way block merge: unchanged header/footer, unique day blocks, and no competing changes to the same day. `runner_merge.py` rejects other shapes; all composed output passes the normal day/full-year gates. Any other merge conflict, a failed post-merge suite, or a stale base is not auto-resolved on `main`. The integrator aborts that branch's merge, records `INTEGRATE_BLOCKED`, returns the branch to its day control for repair/rebase, and continues with the next non-conflicting branch. It never overwrites another day's code to make progress merge. The merge lock is released on every exit path.
 
 **Batch and crash recovery.** A batch is the bounded set of ready branches snapshotted at integrator start (up to the cap), not all ten test days. Process it in stable day order; leave later arrivals for the next invocation. Integrate in a disposable candidate checkout based on the recorded remote `main` tip. Journal `{batchId, expectedMain, branchTips, candidateCommit, verification, pushState}` before publication. A failing full-year gate publishes neither code nor progress; retain branches/evidence and report `INTEGRATE_BLOCKED`. Do not wait for the other test days to finish before releasing a successful batch's slots.
 
@@ -804,10 +804,10 @@ Notes:
 7. Qualify before ownership transfer with the dedicated read-only probe, then repeat owner-dependent checks afterward: release hashes, template tests, Git push authorization, image digest, SSH host key, authenticated account, ECS metadata read, per-task cache roots, workspace resolution, cross-task lease behavior, and capacity under concurrent builds. Save readback evidence, including the 140-test local baseline from this review; that baseline does not prove new concurrency behavior.
 8. Activate only after qualification readback passes.
 
-### Phase 2 — Two-day fan-out smoke test
+### Phase 2 — Three-day fan-out smoke test
 
-1. Set `AOC_PARALLEL_DAYS=2`, year `2018`, days `1..2`.
-2. Confirm both day controls start (each has a first child), both continuations dispatch to themselves, and no control advances another.
+1. Set `AOC_PARALLEL_DAYS=3`, year `2018`, days `1..3`.
+2. Confirm all three day controls start (each has a first child), their continuations dispatch to themselves, and no control advances another.
 3. Confirm workspace paths differ, each is verified against its assignment, and `workspaceSource` is recorded.
 4. Confirm only the integrator writes `.aoc/progress.json`, the day suite runs on each merge result, and the merge lock serializes integration.
 5. Confirm the per-run sbt dir prevents cross-run cleanup and the shared host key is stable after a task restart.
@@ -830,6 +830,10 @@ Notes:
 3. Confirm `aoc status` and `aoc explain` identify the cause in each rehearsal.
 4. Confirm zero live runs and clean worktree state before each restart.
 
+### Phase 5 — Complete the authorized window
+
+After the first 10 days and recovery rehearsals pass, expand the window to `2018/01..25`. Keep three eligible days occupied, refill immediately after integration, and preserve sequential parts. Day 25 remains ineligible until days 1–24 are accepted. Completion requires authenticated site confirmation and matching repository evidence for every part in 2015–2018, no unresolved submission intent, clean main parity, and terminal test-company issues. Do not select 2019 work.
+
 ### Success criteria
 
 - 10 days accepted or backfilled in 2018.
@@ -840,7 +844,7 @@ Notes:
 - `.aoc/progress.json` has valid receipts and owner generation.
 - `aoc status` explains every anomaly; `aoc explain` identifies every failure.
 - Server metrics show event-loop utilization below 0.6 under the test load.
-- The two-day smoke test passes twice, including a restart, before the 10-day run.
+- The three-day smoke test passes twice, including a restart, before the 10-day run.
 
 ---
 
@@ -893,18 +897,18 @@ Notes:
 4. **P3 — Operator tooling**: `status`, `explain`, `reset-test`, updated runbooks, anomaly checks for childless controls and progress divergence.
 5. **P4 — Infrastructure**: Pulumi sizes, runtime desired count, metrics env, ECS platform version, cache isolation, Cloud Map health decision.
 6. **P5 — Package/deploy/qualify**: rebuild image, deploy digest, import new company paused, rebind, qualify (including metadata read and workspace resolution), activate.
-7. **P6 — Two-day smoke, then 10-day test and restarts**: run the fan-out smoke twice including a restart, then execute the 2018 test, rehearse soft/hard reset, collect report.
+7. **P6 — Three-day smoke, then 10-day test and restarts**: run the three-day fan-out smoke twice including a restart, execute the 10-day test, rehearse soft/hard reset, then extend through 2018 day 25 and collect the completion report.
 8. **P7 — Review**: compare observed behavior against success criteria; adjust cap/config/tooling.
 
 ---
 
 ## 14. Definition of done
 
-- Functional: 2018 days 1–10 accepted or compare-only backfilled; part ordering and last-day gate enforced.
+- Functional: every part through 2018 day 25 accepted or compare-only backfilled, with 200 validated completion records across 2015–2018; part ordering and last-day gate enforced.
 - Dispatch: every CTO continuation acts on the control identified by `PAPERCLIP_TASK_ID`; no code path advances `controls[0]`; two concurrent controls pass the test.
 - Start: every backlog day control has a first stage child created in the same tick; no childless controls remain.
 - Concurrency: at most `AOC_PARALLEL_DAYS` in flight; Submitter global slot 1; CTO cap 3 with serialized integration.
-- Isolation: stages consume the verified predecessor commit in distinct Paperclip workspaces with proven SSH mapping; unexplained dirty state is preserved; only the integrator pushes `main`.
+- Isolation: stages consume the verified predecessor commit in a per-day Paperclip workspace and distinct per-run SSH directories with proven mapping; unexplained dirty state is preserved; only the integrator pushes `main`.
 - Durability: all receipts commit-bound with correct owner generation; `.aoc/progress.json` is written only by the integrator, once per batch, and merges cleanly.
 - Reconciliation: site-accepted with unverifiable code surfaces as `RECONCILE_FAILED` and is not silently overwritten.
 - Runtime safety: per-task caches, per-run sbt server dir, no global `shutdownall`, locked host-key generation, and a successful concurrent-boot test.

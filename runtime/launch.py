@@ -50,6 +50,13 @@ def main():
             print(json.dumps({"type": "text", "part": {"type": "text", "text": "hello"}}))
             return 0
         return subprocess.run(["/usr/local/bin/opencode", *args], input=prompt, text=True).returncode
+    task = Path('/run/aoc/task-id').read_text().strip()
+    run = os.environ['PAPERCLIP_RUN_ID']
+    import re
+    if not all(re.fullmatch(r'[a-zA-Z0-9_-]+', value) for value in (task, run)):
+        raise RuntimeError('Invalid task/run identity')
+    os.environ['AOC_TASK_ID'] = task
+    os.environ['SBT_GLOBAL_SERVER_DIR'] = '/tmp/aoc-sbt-' + run
     root = resolve_release(Path.home() / ".claude/skills", os.environ["AOC_RELEASE"])
     os.environ["AOC_RUNTIME_DIR"] = str(root)
     os.execv(sys.executable, [sys.executable, str(root / "scripts/entry.py"), *args])

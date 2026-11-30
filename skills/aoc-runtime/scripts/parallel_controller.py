@@ -1,0 +1,171 @@
+"""Bounded native-workspace day pipelines; Paperclip issues are projections."""
+import json
+import os
+from pathlib import Path
+
+from admission import Admission
+from aoc_scheduler import eligible_days, work_identity
+from common import Blocked, digest, finale, git, identity, named_lock
+from repository import load_progress
+from workflow import ROLES, assignment
+
+
+class ParallelController:
+    def __init__(self, api, repo, site, owner, agent, root, project, year=2018, end_day=25, cap=3):
+        self.api, self.repo, self.site, self.owner, self.agent = api, repo, site, owner, agent
+        self.root, self.project, self.year, self.end_day = Path(root), project, year, end_day
+        self.store = Admission(self.root / 'coordination', owner, cap)
+        self.company = owner['company']
+        self.environments = json.loads(os.environ.get('AOC_ENVIRONMENTS', '[]'))
+        if self.environments and (len(set(self.environments)) != len(self.environments) or len(self.environments) < cap):
+            raise Blocked('Distinct task environments must cover the day cap')
+        agents = api.request('GET', f'/companies/{self.company}/agents')
+        self.agents = {a['name']: a['id'] for a in agents if a['status'] != 'terminated'}
+
+    def create(self, spec, parent=None, status='todo', workspace=None):
+        body = {'title': f"AoC {spec['year']} Day{spec['day']:02} part{spec['part']}: {spec['stage']}",
+                'description': json.dumps(spec, sort_keys=True), 'status': status,
+                'assigneeAgentId': self.agent if spec['stage']=='control' else self.agents[ROLES[spec['stage']]],
+                'projectId': self.project, 'parentId': parent,
+                'idempotencyKey': digest(work_identity(spec)), 'allowDuplicate': True}
+        if spec['stage'] == 'control':
+            body['executionWorkspacePreference'] = 'shared_workspace'
+        elif workspace:
+            body.update(executionWorkspaceId=workspace['id'],
+                inheritExecutionWorkspaceFromIssueId=workspace['issue'],
+                executionWorkspacePreference='reuse_existing',
+                executionWorkspaceSettings={'mode':'isolated_workspace',
+                    'workspaceStrategy':{'type':'git_worktree','existingBranch':spec['branch']}})
+        else:
+            body.update(executionWorkspacePreference='isolated_workspace',
+                executionWorkspaceSettings={'mode':'isolated_workspace','workspaceStrategy':{
+                    'type':'git_worktree','baseRef':spec.get('inputCommit',spec['baseCommit']),'branchTemplate':spec['branch']}})
+        if spec.get('environmentId') and spec['stage'] != 'control':
+            body['executionWorkspaceSettings']['environmentId'] = spec['environmentId']
+        return self.api.request('POST',f'/companies/{self.company}/issues',body)
+
+    def tick(self, task):
+        self.repo.assert_owner()
+        rows = self.store.snapshot()
+        for key,row in rows.items():
+            if row['owner'] != self.owner or row['phase']=='released': continue
+            if row.get('controlId'):
+                self.advance(row['controlId'])
+        ready=[]
+        for row in self.store.snapshot().values():
+            if row['owner']!=self.owner or row['phase']=='released' or not row.get('controlId'):continue
+            control=self.api.request('GET','/issues/'+row['controlId'])
+            state,_=self.api.document(control['id'],'state')
+            if state and state.get('phase') in ('integrating','integrated'):
+                ready.append((control['id'],assignment(control),state))
+        if ready:
+            from integrator import integrate
+            integrate(self.api,self.root,self.owner,self.agent,self.site.account,ready)
+        self.repo.sync()
+        progress = load_progress(self.repo,self.site.account)
+        base = git(self.repo.path,'rev-parse','HEAD')
+        selected = []
+        for year,day,part in eligible_days(progress,self.year,self.end_day):
+            key=f'{year}/{day:02}'
+            branch=f"aoc/{self.owner['generation']}/{year}/day{day:02}"
+            try: reservation=self.store.reserve(key,base,branch,self.environments)
+            except Blocked as error:
+                if str(error)=='All day slots occupied': break
+                raise
+            spec={'schema':'aoc-task-v1',**self.owner,'stage':'control','year':year,'day':day,
+                  'part':part,'attempt':0,'attemptId':reservation['attemptId'],
+                  'baseCommit':reservation['baseCommit'],'branch':reservation['branch'],'environmentId':reservation.get('environmentId'),'parallel':True}
+            control=self.create(spec,status='backlog')
+            self.store.bind_control(key,reservation['attemptId'],control['id'])
+            self.advance(control['id'])
+            selected.append(key)
+        result={'outcome':'dispatched','days':selected,'occupied':sum(r['phase']!='released' for r in self.store.snapshot().values())}
+        self.api.put_document(task,'decision',result)
+        self.api.finish(task,self.agent,self.company)
+        return result
+
+    def advance(self, control_id):
+        with named_lock(self.root / 'coordination', control_id):
+            return self._advance(control_id)
+
+    def _advance(self, control_id):
+        # No LLM/build runs while the per-control transition lock is held.
+        control=self.api.request('GET','/issues/'+control_id)
+        spec=assignment(control)
+        if not spec or spec['generation']!=self.owner['generation']:
+            raise Blocked('Parallel control identity mismatch')
+        state,_=self.api.document(control_id,'state')
+        state=state or {'part':spec['part'],'stage':'gather','attempt':0,
+                        'inputCommit':spec['baseCommit'],'parts':{}}
+        if state.get('phase') in ('integrating','integrated','needs_operator'):
+            return state
+        if not state.get('pending'):
+            stage=state['stage']
+            if stage=='solve' and finale(spec['year'],spec['day'],state['part']):
+                stage=state['stage']='submit'
+            page=self.site.page(spec['year'],spec['day'])
+            child_spec={**spec,'part':state['part'],'stage':stage,'attempt':state['attempt'],
+                        'inputCommit':state['inputCommit']}
+            if page['complete']>=state['part']: child_spec['mode']='compare_only'
+            if state.get('repairReason'): child_spec['repairReason']=state['repairReason']
+            state['pending']=child_spec
+            self.api.put_document(control_id,'state',state)
+        child_spec=state['pending']
+        child=self.create(child_spec,control_id,workspace=state.get('workspace'))
+        if control.get('status')=='backlog':
+            self.api.request('PATCH','/issues/'+control_id,{'status':'blocked',
+                'unblockDescriptor':{'owner':{'agentId':self.agent},
+                    'action':'Advance specialist results and publish the verified day batch'}})
+        result,_=self.api.document(child['id'],'result')
+        if not result: return {'outcome':'wait','task':child['id']}
+        if result.get('assignment')!=child_spec: raise Blocked('Parallel result assignment mismatch')
+        if child['status']!='done': return {'outcome':'wait','reason':'stage disposition pending'}
+        # Remote restoration runs after command exit: no successor until the
+        # adapter run is terminal, even if its result document already exists.
+        live=self.api.request('GET',f'/companies/{self.company}/live-runs')
+        if any(r.get('issueId')==child['id'] for r in live):
+            return {'outcome':'wait','reason':'remote workspace restoration pending'}
+        stage=child_spec['stage']
+        expected={'gather':'gathered','solve':'published','submit':'accepted'}[stage]
+        if result['outcome']!=expected:
+            if result['outcome']=='uncertain':
+                state.update(phase='needs_operator',error='Uncertain POST: reconcile before retry')
+            elif state['attempt']>=8:
+                state.update(phase='needs_operator',error=result.get('reason',result['outcome']))
+            else:
+                state['attempt']+=1
+                if result['outcome']=='rejected':
+                    rejections,_=self.api.document(control_id,'rejections'); rejections=rejections or {}
+                    if result.get('receipt'):
+                        answers=rejections.setdefault(str(state['part']),[])
+                        if result['receipt']['answer'] not in answers: answers.append(result['receipt']['answer'])
+                    self.api.put_document(control_id,'rejections',rejections)
+                    state['stage']='solve'
+                    state['repairReason']=result.get('reason') or 'Previous answer was rejected. Derive and verify a correction.'
+                state.pop('pending',None)
+            self.api.put_document(control_id,'state',state)
+            return state
+        binding=child.get('executionWorkspaceId')
+        if not binding: raise Blocked('Completed native stage has no workspace binding')
+        state['workspace']={'id':binding,'issue':child['id']}
+        if stage=='gather':
+            state.update(stage='solve',inputCommit=result['commit'])
+        elif stage=='solve':
+            receipt=result['receipt']
+            if receipt['owner']!=self.owner or any(receipt[k]!=spec[k] for k in ('year','day')) or receipt['part']!=state['part']:
+                raise Blocked('Publication belongs to another day/owner')
+            self.api.put_document(control_id,'publication',receipt)
+            state.update(stage='submit',inputCommit=receipt['commit'])
+        else:
+            if result.get('site',{}).get('account')!=self.site.account or result['site']['complete']<state['part']:
+                raise Blocked('Same-account site acceptance missing')
+            state['parts'][str(state['part'])]={k:v for k,v in result.items() if k!='assignment'}
+            if state['part']==1:
+                state.update(part=2,stage='gather',attempt=0)
+            else:
+                state['phase']='integrating'
+        state.pop('pending',None)
+        state.pop('repairReason',None)
+        self.api.put_document(control_id,'state',state)
+        if state.get('phase')=='integrating': return state
+        return self._advance(control_id)

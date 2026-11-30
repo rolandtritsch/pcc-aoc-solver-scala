@@ -1,5 +1,6 @@
 """Only authorized solution paths, actual tests, exact runner answers."""
 from pathlib import Path
+import os
 import re
 
 from common import Blocked, command, git, identity, now
@@ -87,7 +88,11 @@ def run_checks(project, year, day, verified_tree=None, commit=None):
     if cached:
         cached["days"].add(day)
         return cached["output"]
-    output = command(project, ["sbt", "--server", "--batch", f"testOnly *; runMain aoc{year}.Main"])
+    # Native day branches prove their own suite. The integrator runs the
+    # full-year batch gate against the combined tree before main publication.
+    full_year = int(os.environ.get('AOC_PARALLEL_DAYS', '1')) == 1
+    runner = ("testOnly *; " if full_year else "") + f"runMain aoc{year}.Main"
+    output = command(project, ["sbt", "--server", "--batch", runner])
     if verified_tree:
         _checked_projects[key] = {"output": output, "days": {day}, "commit": commit, "at": now()}
     return output

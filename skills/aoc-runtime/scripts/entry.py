@@ -61,6 +61,18 @@ def runtime_context():
 
 def run(args):
     api, task, row, spec, owner, root = runtime_context()
+    try:
+        request = json.loads(row.get('description') or 'null')
+    except ValueError:
+        request = None
+    if isinstance(request, dict) and request.get('schema') == 'aoc-workspace-probe-v1':
+        from workspace_probe import probe
+        result = probe(api, task, row, owner, request)
+        print(json.dumps({'type': 'text', 'part': {'type': 'text', 'text': json.dumps(result)}}))
+        return 0
+    if int(os.environ.get('AOC_PARALLEL_DAYS', '1')) > 1:
+        from parallel_entry import run as parallel_run
+        return parallel_run(args, (api, task, row, spec, owner, root))
     # Control decisions use a separate disposable clone; stage checkouts are
     # deterministic across retries and lie outside Paperclip's restoration tree.
     name = "control-" + owner["generation"] if os.environ["AOC_ROLE"] == "cto" else task
@@ -155,7 +167,11 @@ def main():
         api, task, row, spec, owner, root = runtime_context()
         if not spec or spec["stage"] != "solve":
             raise Blocked("Only an assigned Solver may publish")
-        repo = Repository(Path(os.environ["AOC_REPO_DIR"]), owner)
+        if spec.get('parallel'):
+            from parallel_entry import publish_repository
+            repo = publish_repository(api, row, owner, spec, root)
+        else:
+            repo = Repository(Path(os.environ["AOC_REPO_DIR"]), owner)
         # Parent run holds the runtime mutation lock while the solver executes.
         write_json(root / "publications" / (task + ".json"), {"assignment": spec, "answer": args.answer})
         receipt = publish(repo, spec, args.answer, args.files)

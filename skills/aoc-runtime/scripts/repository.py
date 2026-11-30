@@ -8,6 +8,21 @@ from common import Blocked, command, digest, git, read_json, write_json
 ORIGIN = "https://github.com/rolandtritsch/scala3-aoc.git"
 
 
+def check_whitespace(path):
+    # AoC grids can contain significant trailing spaces and empty rows. Check
+    # source normally, and data without rejecting those exact upstream bytes.
+    names = git(path, "diff", "--cached", "--name-only").splitlines()
+    data = [n for n in names if re.fullmatch(
+        r"[0-9]{4}/(?:problems/.*|src/(?:main|test)/resources/inputs/.*)", n)]
+    source = [n for n in names if n not in data]
+    if source:
+        git(path, "diff", "--cached", "--check", "--", *source)
+    if data:
+        git(path, "-c", "core.whitespace=-blank-at-eol,-blank-at-eof",
+            "diff", "--cached", "--check", "--", *data)
+
+
+
 class Repository:
     def __init__(self, path, owner, origin=ORIGIN):
         self.path, self.owner, self.origin = Path(path), owner, origin
@@ -77,7 +92,7 @@ class Repository:
                 raise Blocked("Publication path escapes checkout")
         git(self.path, "add", *( ["--force"] if force else []), "--", *files)
         if git(self.path, "diff", "--cached", "--name-only"):
-            git(self.path, "diff", "--cached", "--check")
+            check_whitespace(self.path)
             git(self.path, "commit", "-m", message, "-m",
                 "Co-Authored-By: Paperclip <noreply@paperclip.ing>")
         git(self.path, "push", "origin", "HEAD:refs/heads/main")

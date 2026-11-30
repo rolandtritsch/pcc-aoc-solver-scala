@@ -2,7 +2,7 @@ FROM node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates curl git gh \
-       openssh-server python3 ripgrep tini procps netcat-openbsd \
+       openssh-server python3 ripgrep tini procps netcat-openbsd util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && usermod -l paperclip -d /home/paperclip node \
     && groupmod -n paperclip node \

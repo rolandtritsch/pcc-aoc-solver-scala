@@ -21,3 +21,10 @@ also requires real imported helper hashes, authenticated Git authorization,
 account identity, actual template tests, and completed ECS rollout.
 
 [operations]: ../operators/OPERATIONS.md
+
+
+Parallel generations use task metadata at bootstrap, per-task cache roots, and
+per-run sbt server/global directories. The shared SSH host key is initialized
+under a stable EFS lock. Company workflow code remains an imported skill release;
+its package hash and this image digest are qualified separately. The serial
+launcher remains available for the drained legacy generation during cutover.
