@@ -47,7 +47,7 @@ class ParallelController:
             body.update(executionWorkspacePreference='isolated_workspace',
                 executionWorkspaceSettings={'mode':'isolated_workspace','workspaceStrategy':{
                     'type':'git_worktree','baseRef':'main','branchTemplate':spec['branch']}})
-        if spec.get('environmentId') and spec['stage'] != 'control':
+        if spec.get('environmentId') and spec['stage'] not in ('control', 'integrate'):
             body['executionWorkspaceSettings']['environmentId'] = spec['environmentId']
         return self.api.request('POST',f'/companies/{self.company}/issues',body)
 
