@@ -37,9 +37,16 @@ class ParallelController:
                 executionWorkspaceSettings={'mode':'isolated_workspace',
                     'workspaceStrategy':{'type':'git_worktree','existingBranch':spec['branch']}})
         else:
+            # A raw commit SHA only resolves here when it is already present in
+            # the project's local mirror; a day freshly admitted off a commit
+            # the mirror has not fetched yet fails closed (HTTP 128, "Needed a
+            # single revision"). `main` resolves through Paperclip's normal
+            # branch-fetch path regardless of mirror staleness, and the day's
+            # pinned commit is always main's tip at reservation time, so this
+            # names the identical commit through a ref Paperclip can fetch.
             body.update(executionWorkspacePreference='isolated_workspace',
                 executionWorkspaceSettings={'mode':'isolated_workspace','workspaceStrategy':{
-                    'type':'git_worktree','baseRef':spec.get('inputCommit',spec['baseCommit']),'branchTemplate':spec['branch']}})
+                    'type':'git_worktree','baseRef':'main','branchTemplate':spec['branch']}})
         if spec.get('environmentId') and spec['stage'] != 'control':
             body['executionWorkspaceSettings']['environmentId'] = spec['environmentId']
         return self.api.request('POST',f'/companies/{self.company}/issues',body)
