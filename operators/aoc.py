@@ -23,13 +23,14 @@ from repository import ORIGIN, Repository
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("diagnose", "package", "deploy", "replace", "bind", "tools", "recover", "bootstrap", "own", "install", "credentials", "environment", "activate", "archive", "retire", "probe", "status", "explain", "reset-test", "configure-parallel"))
+    p.add_argument("action", choices=("diagnose", "package", "deploy", "replace", "bind", "tools", "recover", "bootstrap", "own", "install", "credentials", "environment", "activate", "archive", "retire", "probe", "status", "explain", "reset-test", "configure-parallel", "pool"))
     p.add_argument("phase", nargs="?", choices=("plan", "apply", "verify"), default="plan")
     p.add_argument("--company")
     p.add_argument("--issue", help="Exact issue id for explain")
     p.add_argument("--year", type=int, default=2018)
     p.add_argument("--end-day", type=int, default=25)
     p.add_argument("--parallel-days", type=int, default=3)
+    p.add_argument("--pool-size", type=int, default=3, help="Number of AoC runtime worker environments for the 'pool' action")
     p.add_argument("--project")
     p.add_argument("--worker-environments", nargs="+")
     p.add_argument("--name")
@@ -198,6 +199,16 @@ def main(args):
             return {'company':args.company,'project':args.project,'parallelDays':args.parallel_days,
                     'workerEnvironments':args.worker_environments,'year':args.year,'endDay':args.end_day}
         return configure(api,args.company,args.project,args.worker_environments,args.year,args.end_day,args.parallel_days)
+    if args.action == 'pool':
+        from parallel import pool_environments
+        if not args.company or not args.environment:
+            raise Blocked('Pool requires company and a base SSH environment id')
+        if args.phase != 'apply':
+            return {'company':args.company,'baseEnvironment':args.environment,'poolSize':args.pool_size}
+        rows=api.request('GET',f'/companies/{args.company}/environments')
+        previous=[{'slot':r['metadata']['aocWorker']['slot'],'task':r['metadata']['aocWorker']['taskArn']}
+            for r in rows if (r.get('metadata') or {}).get('aocWorker',{}).get('company')==args.company]
+        return pool_environments(api,Infrastructure(args.infra,args.stack),args.company,args.environment,args.pool_size,previous)
     if args.action == 'reset-test':
         from reset import dispatch
         return dispatch(api, Infrastructure(args.infra, args.stack), args)

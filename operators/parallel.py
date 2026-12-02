@@ -42,8 +42,10 @@ def configure(api,company,project,environments,year=2018,end_day=25,cap=3):
             'workers':environments,'paused':True}
 
 
-def pool_environments(api,infra,company,base_environment,previous=None):
+def pool_environments(api,infra,company,base_environment,size=3,previous=None):
     """One stable environment per ECS worker; retain mappings for live tasks."""
+    if type(size) is not int or not 1<=size<=50:
+        raise Blocked('Invalid worker pool size')
     assert_quiet(api,company)
     base=api.request('GET','/environments/'+base_environment)
     config=base['config']
@@ -51,13 +53,13 @@ def pool_environments(api,infra,company,base_environment,previous=None):
         raise Blocked('Pool requires an authenticated host pin and company-local SSH key reference')
     tasks=infra.aws('ecs','list-tasks','--cluster','paperclip','--service-name','paperclip-aoc-runtime')['taskArns']
     details=infra.aws('ecs','describe-tasks','--cluster','paperclip','--tasks',*tasks)['tasks']
-    if len(details)!=3 or any(t.get('lastStatus')!='RUNNING' or t.get('healthStatus')!='HEALTHY' for t in details):
-        raise Blocked('Three healthy runtime tasks required before pool binding')
+    if len(details)!=size or any(t.get('lastStatus')!='RUNNING' or t.get('healthStatus')!='HEALTHY' for t in details):
+        raise Blocked(f'{size} healthy runtime tasks required before pool binding')
     live={t['taskArn']:t for t in details}
     previous=previous or []
     selected={r['slot']:r['task'] for r in previous if r['task'] in live}
     remaining=sorted(set(live)-set(selected.values()))
-    for slot in range(3):
+    for slot in range(size):
         if slot not in selected:selected[slot]=remaining.pop(0)
     rows=api.request('GET',f'/companies/{company}/environments')
     result=[]
