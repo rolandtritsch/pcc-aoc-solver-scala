@@ -56,6 +56,24 @@ def check_tests(output, day):
         raise Blocked("No positive active passing assigned-day tests")
 
 
+def check_full_suite(output, days):
+    # `testOnly *` prints one "N tests passed..." summary per test class, not
+    # one for the whole run -- check_tests' len(summaries) == 1 is correct
+    # only for a single-class invocation. A full-project batch gate must
+    # instead confirm every merged day's suite ran and aggregate across all
+    # of them.
+    output = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", output)
+    for day in days:
+        if not re.search(rf"^\+ Day{day:02}\s*$", output, re.M):
+            raise Blocked("Assigned day suite did not run")
+    summaries = re.findall(r"(\d+) tests passed\. (\d+) tests failed\. (\d+) tests ignored\.", output)
+    passed = sum(int(p) for p, _, _ in summaries)
+    failed = sum(int(f) for _, f, _ in summaries)
+    ignored = sum(int(i) for _, _, i in summaries)
+    if not summaries or not passed or failed or ignored:
+        raise Blocked("No positive active passing assigned-day tests")
+
+
 def check_answer(output, day, part, answer=None):
     answers = re.findall(rf"^Day{day:02} - part{part}:\s*(.+?)\s*$", output, re.M)
     if len(answers) != 1 or (answer is not None and answers[0] != answer):

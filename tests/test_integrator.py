@@ -59,6 +59,12 @@ class IntegrationTests(unittest.TestCase):
         if args[0]!='sbt':return integrator_command(cwd,args,*rest)
         self.calls.append(args[-1])
         if self.fail_year and args[-1]=='testOnly *':raise Blocked('Injected full-year failure')
+        if args[-1]=='testOnly *':
+            # A real repo's full suite reruns every already-merged day's own
+            # test class, not just the one in this batch: one summary line
+            # per class, not a single aggregate line.
+            return ('+ Day00\n1 tests passed. 0 tests failed. 0 tests ignored.\n'
+                    '+ Day01\n2 tests passed. 0 tests failed. 0 tests ignored.\nDay01 - part1: 1\nDay01 - part2: 2')
         return '+ Day01\n2 tests passed. 0 tests failed. 0 tests ignored.\nDay01 - part1: 1\nDay01 - part2: 2'
 
     def run_batch(self,fail_year=False):

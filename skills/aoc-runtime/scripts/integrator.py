@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from common import Blocked, command, digest, finale, git, identity, named_lock, now, read_json, write_json
-from publication import check_answer, check_tests, lint_command
+from publication import check_answer, check_full_suite, check_tests, lint_command
 from repository import Repository, load_progress
 
 
@@ -109,8 +109,7 @@ def integrate(api, root, owner, agent, account, ready):
             git(work,'commit','-m','Record verified parallel AoC completion','-m','Co-Authored-By: Paperclip <noreply@paperclip.ing>')
             for year in sorted({s['year'] for _,s,_,_ in merged}):
                 output=command(work/str(year),['sbt','--server','--batch','testOnly *'])
-                for _,spec,_,_ in merged:
-                    if spec['year']==year:check_tests(output,spec['day'])
+                check_full_suite(output,[spec['day'] for _,spec,_,_ in merged if spec['year']==year])
             repo.clean()
             repo.assert_owner()
             journal.update(candidate=git(work,'rev-parse','HEAD'),state='verified',mergedControls=[t[0] for t in merged])

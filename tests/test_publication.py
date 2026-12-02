@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/aoc-runtime/scripts"))
 from common import Blocked
-from publication import (allowed_files, check_output, check_tests, lint_command,
-                         run_checks, _checked_projects)
+from publication import (allowed_files, check_full_suite, check_output, check_tests,
+                         lint_command, run_checks, _checked_projects)
 
 
 ZIO_DAY = "\x1b[32m+\x1b[0m Day06\n  + sample\n20 tests passed. 0 tests failed. 0 tests ignored.\n[success]"
@@ -85,6 +85,23 @@ class PublicationTests(unittest.TestCase):
         ):
             with self.subTest(output=output), self.assertRaises(Blocked):
                 check_tests(output, 6)
+
+    def test_full_suite_aggregates_across_many_test_classes(self):
+        # `testOnly *` prints one summary per test class, not one for the
+        # whole run -- the single-summary check_tests would always reject
+        # this shape once a project has more than one day's tests.
+        multi_class = ZIO_DAY + "\n" + ZIO_DAY.replace("Day06", "Day07")
+        check_full_suite(multi_class, [6, 7])
+
+    def test_full_suite_requires_every_merged_day_present(self):
+        with self.assertRaises(Blocked):
+            check_full_suite(ZIO_DAY, [6, 7])
+
+    def test_full_suite_rejects_any_failure_across_classes(self):
+        multi_class = ZIO_DAY + "\n" + ZIO_DAY.replace("Day06", "Day07").replace(
+            "0 tests failed", "1 tests failed")
+        with self.assertRaises(Blocked):
+            check_full_suite(multi_class, [6, 7])
 
     def test_empty_assigned_selection_stops_before_full_year_can_mask_it(self):
         with patch("publication.command", return_value="[warn] No tests to run\n[success]") as run:
