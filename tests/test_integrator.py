@@ -73,6 +73,7 @@ class IntegrationTests(unittest.TestCase):
             return integrator.integrate(self.api,self.root/'runtime',OWNER,'cto','account',self.ready)
 
     def remote_head(self):return git(self.seed,'ls-remote','origin','refs/heads/main').split()[0]
+    def remote_branch_exists(self,name):return bool(git(self.seed,'ls-remote','origin','refs/heads/'+name))
 
     def test_batch_gate_passes_before_main_and_capacity_release(self):
         self.assertEqual(self.run_batch(),['control'])
@@ -82,20 +83,28 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(row['phase'],'released')
         self.assertEqual(self.api.docs['control','integration']['commit'],self.remote_head())
 
+    def test_successful_batch_deletes_the_merged_day_branch(self):
+        self.assertTrue(self.remote_branch_exists('day01'))
+        self.run_batch()
+        self.assertFalse(self.remote_branch_exists('day01'))
+
     def test_failed_year_gate_never_publishes_main_or_releases_slot(self):
         with self.assertRaises(Blocked):self.run_batch(fail_year=True)
         self.assertEqual(self.remote_head(),self.base)
         row=Admission(self.root/'runtime/coordination',OWNER).snapshot()['2018/01']
         self.assertNotEqual(row['phase'],'released')
         self.assertEqual(self.api.finished,[])
+        self.assertTrue(self.remote_branch_exists('day01'))
 
     def test_push_then_api_failure_recovers_without_second_merge(self):
         self.api.fail=True
         with self.assertRaises(Blocked):self.run_batch()
         published=self.remote_head();self.assertNotEqual(published,self.base)
+        self.assertTrue(self.remote_branch_exists('day01'))
         self.assertEqual(self.run_batch(),['control'])
         self.assertEqual(self.remote_head(),published)
         self.assertEqual(self.calls.count('testOnly *'),1)
+        self.assertFalse(self.remote_branch_exists('day01'))
 
     def test_wrong_owner_receipt_cannot_reach_main(self):
         self.state['parts']['1']['receipt']['owner']={'company':'other'}

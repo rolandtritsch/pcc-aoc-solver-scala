@@ -50,7 +50,7 @@ def integrate(api, root, owner, agent, account, ready):
             if not recovering:continue
             try:git(main.path,'merge-base','--is-ancestor',previous['candidate'],'origin/main')
             except Blocked:continue
-            return finish_batch(api,owner,agent,root,recovering,previous['candidate'])
+            return finish_batch(api,owner,agent,root,recovering,previous['candidate'],main.path)
         batch=digest({'main':expected,'tips':[t[3] for t in tips]})
         journal_path=root/'integrations'/(batch+'.json')
         journal=read_json(journal_path,{})
@@ -60,7 +60,7 @@ def integrate(api, root, owner, agent, account, ready):
             # Successful push with lost API projection must not merge twice.
             try: git(main.path,'merge-base','--is-ancestor',journal['candidate'],remote)
             except Blocked: pass
-            else:return finish_batch(api,owner,agent,root,[t for t in tips if t[0] in journal.get('mergedControls',[])],journal['candidate'])
+            else:return finish_batch(api,owner,agent,root,[t for t in tips if t[0] in journal.get('mergedControls',[])],journal['candidate'],main.path)
         # Never reset the anchor or reuse a dirty interrupted candidate.
         work=root/'integration-candidates'/batch
         if work.exists():
@@ -119,14 +119,14 @@ def integrate(api, root, owner, agent, account, ready):
             git(work,'push','origin','HEAD:refs/heads/main')
             repo.parity()
             journal['state']='published';write_json(journal_path,journal)
-            return finish_batch(api,owner,agent,root,merged,journal['candidate'])
+            return finish_batch(api,owner,agent,root,merged,journal['candidate'],main.path)
         except Exception as error:
             journal.update(state='blocked',error=str(error))
             write_json(journal_path,journal)
             raise
 
 
-def finish_batch(api,owner,agent,root,merged,commit):
+def finish_batch(api,owner,agent,root,merged,commit,repo_path):
     from admission import Admission
     store=Admission(root/'coordination',owner)
     completed=[]
@@ -139,5 +139,12 @@ def finish_batch(api,owner,agent,root,merged,commit):
         current=store.snapshot()[key]
         if current['phase']!='released':
             store.release(key,spec['attemptId'],{'commit':commit,'remoteVerified':True})
+        # The caller only reaches here after confirming this branch's tip is
+        # a verified ancestor of main (validate_candidate / the journal's own
+        # merge-base check), so it is safe to delete. Best-effort: a branch
+        # already gone (e.g. a resumed recovery path deleting it twice) must
+        # not block releasing the day's slot or finishing its control.
+        try:git(repo_path,'push','origin','--delete',spec['branch'])
+        except Blocked:pass
         completed.append(control)
     return completed
