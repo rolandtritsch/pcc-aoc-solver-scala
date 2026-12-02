@@ -98,13 +98,18 @@ def activate(api, company, qualification):
     for agent in state["agents"]:
         if agent["status"] != "terminated":
             resume_ready(api, agent["id"])
-    routine = api.request("GET", "/routines/" + next(r["id"] for r in state["routines"] if r["status"] != "archived"))
-    api.request("PATCH", "/routines/" + routine["id"], {"status": "active"})
-    api.request("PATCH", "/routine-triggers/" + routine["triggers"][0]["id"], {"enabled": True})
-    saved = api.request("GET", "/routines/" + routine["id"])
-    if saved["status"] != "active" or not saved["triggers"][0]["enabled"]:
-        raise Blocked("Schedule activation readback failed")
-    return {"company": company, "schedule": "active", "trigger": saved["triggers"][0]["id"]}
+    activated = []
+    for row in state["routines"]:
+        if row["status"] == "archived":
+            continue
+        routine = api.request("GET", "/routines/" + row["id"])
+        api.request("PATCH", "/routines/" + routine["id"], {"status": "active"})
+        api.request("PATCH", "/routine-triggers/" + routine["triggers"][0]["id"], {"enabled": True})
+        saved = api.request("GET", "/routines/" + routine["id"])
+        if saved["status"] != "active" or not saved["triggers"][0]["enabled"]:
+            raise Blocked("Schedule activation readback failed")
+        activated.append(saved["triggers"][0]["id"])
+    return {"company": company, "schedule": "active", "triggers": activated}
 
 
 def assert_previous_owner(api, previous, record_path=None):

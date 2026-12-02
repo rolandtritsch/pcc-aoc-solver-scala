@@ -168,7 +168,16 @@ agents:
     permissions:
       canCreateAgents: false
 routines:
-  parallel-selection:
+  day-admission:
+    status: paused
+    concurrencyPolicy: coalesce_if_active
+    catchUpPolicy: skip_missed
+    triggers:
+      - kind: schedule
+        enabled: false
+        cronExpression: "* * * * *"
+        timezone: UTC
+  day-reconciliation:
     status: paused
     concurrencyPolicy: coalesce_if_active
     catchUpPolicy: skip_missed

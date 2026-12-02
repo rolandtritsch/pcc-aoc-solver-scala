@@ -1,5 +1,6 @@
 """Complete allowlisted company packages, independent of CLI file filtering."""
 import json
+import re
 from pathlib import Path
 
 from common import Blocked, digest, git
@@ -8,10 +9,27 @@ AGENTS = ("cto", "problem-gatherer", "problem-solver", "problem-submitter")
 SKILLS = ("aoc-runtime", "aoc-workflow", "aoc-gather", "aoc-solve-scala", "aoc-submit")
 
 
+def routine_slugs(yaml_text):
+    """Every immediate child key under the top-level `routines:` map."""
+    lines = yaml_text.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line == "routines:")
+    except StopIteration:
+        return []
+    slugs = []
+    for line in lines[start + 1:]:
+        if line and not line.startswith(" "):
+            break
+        match = re.match(r"^  (\S+):$", line)
+        if match:
+            slugs.append(match.group(1))
+    return slugs
+
+
 def collect(root):
     root = Path(root).resolve()
-    task = "parallel-selection" if "  parallel-selection:" in (root / ".paperclip.yaml").read_text() else "daily-selection"
-    names = ["COMPANY.md", ".paperclip.yaml", f"tasks/{task}/TASK.md"]
+    slugs = routine_slugs((root / ".paperclip.yaml").read_text()) or ["daily-selection"]
+    names = ["COMPANY.md", ".paperclip.yaml"] + [f"tasks/{slug}/TASK.md" for slug in slugs]
     names += [f"agents/{agent}/AGENTS.md" for agent in AGENTS]
     names += [f"skills/{skill}/SKILL.md" for skill in SKILLS]
     names += [str(p.relative_to(root)) for p in sorted(
@@ -74,10 +92,16 @@ def validate_preview(preview,package):
             or any(a.get('adapterType')!='opencode_local' for a in agents)):
         raise Blocked('Preview lost the intended four agent adapters')
     routines=[row['routine'] for row in manifest.get('issues',[]) if row.get('routine')]
-    if len(routines)!=1:raise Blocked('Preview must contain exactly one selection routine')
-    triggers=routines[0].get('triggers') or []
-    cron='* * * * *' if 'tasks/parallel-selection/TASK.md' in package['files'] else '0 * * * *'
-    if (len(triggers)!=1 or triggers[0].get('cronExpression')!=cron
-            or triggers[0].get('timezone')!='UTC' or triggers[0].get('enabled') is not False):
-        raise Blocked('Preview lost the disabled selection trigger; inspect YAML and task scope')
+    task_paths=[p for p in package['files'] if p.startswith('tasks/') and p.endswith('/TASK.md')]
+    expected=len(task_paths) or 1
+    if len(routines)!=expected:
+        raise Blocked(f'Preview must contain exactly {expected} selection routine(s)')
+    cron='0 * * * *' if task_paths==['tasks/daily-selection/TASK.md'] else '* * * * *'
+    triggers=[]
+    for routine in routines:
+        routine_triggers=routine.get('triggers') or []
+        if (len(routine_triggers)!=1 or routine_triggers[0].get('cronExpression')!=cron
+                or routine_triggers[0].get('timezone')!='UTC' or routine_triggers[0].get('enabled') is not False):
+            raise Blocked('Preview lost the disabled selection trigger; inspect YAML and task scope')
+        triggers+=routine_triggers
     return agents,triggers

@@ -200,33 +200,54 @@ def sync_instructions(api, company, files):
     return {"instructions": "canonical revisions verified for four roles"}
 
 
+# Every selection-routine title this package has ever produced, across every
+# mode/split. A routine carrying one of these titles that today's package no
+# longer produces is a leftover from a prior mode switch and gets archived,
+# never deleted (e.g. the single "Parallel day selection" routine replaced by
+# the "Day admission" / "Day reconciliation" split).
+KNOWN_SELECTION_TITLES = {"Daily next-day selection", "Parallel day selection",
+    "Day admission", "Day reconciliation"}
+
+
 def sync_routine(api, company, files):
     rows = api.request("GET", f"/companies/{company}/routines")
-    parallel = "tasks/parallel-selection/TASK.md" in files
-    title = "Parallel day selection" if parallel else "Daily next-day selection"
-    task_path = "tasks/parallel-selection/TASK.md" if parallel else "tasks/daily-selection/TASK.md"
-    candidates = sorted([r for r in rows if r["title"] in ("Daily next-day selection", "Parallel day selection") and r["status"] != "archived"],
-                        key=lambda r: r.get("createdAt", r["id"]))
+    task_paths = sorted(p for p in files if p.startswith("tasks/") and p.endswith("/TASK.md"))
+    parallel = task_paths != ["tasks/daily-selection/TASK.md"]
+    cron = "* * * * *" if parallel else "0 * * * *"
     agents = api.request("GET", f"/companies/{company}/agents")
     cto = next(a for a in agents if a["name"] == "CTO")
-    desired = {"title": title, "status": "paused", "assigneeAgentId": cto["id"],
-        "description": files[task_path].split("\n---\n", 1)[1].lstrip(),
-        "concurrencyPolicy": "coalesce_if_active", "catchUpPolicy": "skip_missed"}
-    if candidates:
-        routine = api.request("PATCH", "/routines/" + candidates[0]["id"], desired)
-        for duplicate in candidates[1:]:
-            for trigger in duplicate.get("triggers", []):
+    synced, duplicates_archived, known_titles = [], 0, set()
+    for task_path in task_paths:
+        frontmatter, body = files[task_path].split("\n---\n", 1)
+        title = next(line for line in frontmatter.splitlines() if line.startswith("name:")).split(":", 1)[1].strip()
+        known_titles.add(title)
+        candidates = sorted([r for r in rows if r["title"] == title and r["status"] != "archived"],
+                            key=lambda r: r.get("createdAt", r["id"]))
+        desired = {"title": title, "status": "paused", "assigneeAgentId": cto["id"],
+            "description": body.lstrip(),
+            "concurrencyPolicy": "coalesce_if_active", "catchUpPolicy": "skip_missed"}
+        if candidates:
+            routine = api.request("PATCH", "/routines/" + candidates[0]["id"], desired)
+            for duplicate in candidates[1:]:
+                for trigger in duplicate.get("triggers", []):
+                    api.request("PATCH", "/routine-triggers/" + trigger["id"], {"enabled": False})
+                api.request("PATCH", "/routines/" + duplicate["id"], {"status": "archived"})
+            duplicates_archived += len(candidates[1:])
+        else:
+            routine = api.request("POST", f"/companies/{company}/routines", desired)
+        routine = api.request("GET", "/routines/" + routine["id"])
+        triggers = routine.get("triggers", [])
+        desired_trigger = {"enabled": False, "cronExpression": cron, "timezone": "UTC"}
+        if len(triggers) > 1:
+            raise Blocked("Multiple triggers on canonical routine; disable/reconcile explicitly")
+        if triggers:
+            api.request("PATCH", "/routine-triggers/" + triggers[0]["id"], desired_trigger)
+        else:
+            api.request("POST", "/routines/" + routine["id"] + "/triggers", {"kind": "schedule", **desired_trigger})
+        synced.append(routine["id"])
+    for row in rows:
+        if row["title"] in KNOWN_SELECTION_TITLES and row["title"] not in known_titles and row["status"] != "archived":
+            for trigger in row.get("triggers", []):
                 api.request("PATCH", "/routine-triggers/" + trigger["id"], {"enabled": False})
-            api.request("PATCH", "/routines/" + duplicate["id"], {"status": "archived"})
-    else:
-        routine = api.request("POST", f"/companies/{company}/routines", desired)
-    routine = api.request("GET", "/routines/" + routine["id"])
-    triggers = routine.get("triggers", [])
-    desired_trigger = {"enabled": False, "cronExpression": "* * * * *" if parallel else "0 * * * *", "timezone": "UTC"}
-    if len(triggers) > 1:
-        raise Blocked("Multiple triggers on canonical routine; disable/reconcile explicitly")
-    if triggers:
-        api.request("PATCH", "/routine-triggers/" + triggers[0]["id"], desired_trigger)
-    else:
-        api.request("POST", "/routines/" + routine["id"] + "/triggers", {"kind": "schedule", **desired_trigger})
-    return {"routine": routine["id"], "duplicatesArchived": len(candidates[1:])}
+            api.request("PATCH", "/routines/" + row["id"], {"status": "archived"})
+    return {"routines": synced, "duplicatesArchived": duplicates_archived}

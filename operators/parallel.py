@@ -35,8 +35,9 @@ def configure(api,company,project,environments,year=2018,end_day=25,cap=3):
         if readback.get('runtimeConfig',{}).get('heartbeat',{}).get('maxConcurrentRuns')!=slots:
             raise Blocked('Parallel agent slots did not persist')
     routines=[r for r in state['routines'] if r['status']!='archived']
-    if len(routines)!=1:raise Blocked('Exactly one selection routine required')
-    api.request('PATCH','/routines/'+routines[0]['id'],{'projectId':project})
+    if len(routines)!=2:raise Blocked('Exactly two selection routines required (admission + reconciliation)')
+    for routine in routines:
+        api.request('PATCH','/routines/'+routine['id'],{'projectId':project})
     return {'company':company,'parallelDays':cap,'year':year,'endDay':end_day,'project':project,
             'workers':environments,'paused':True}
 

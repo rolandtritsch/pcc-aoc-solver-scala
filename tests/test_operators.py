@@ -270,8 +270,11 @@ class ManifestTest(unittest.TestCase):
     def test_parallel_selection_trigger_is_every_minute(self):
         manifest = package.collect(ROOT)[".paperclip.yaml"]
         self.assertIn('cronExpression: "* * * * *"', manifest)
-        self.assertIn("  parallel-selection:", manifest)
-        self.assertIn("tasks/parallel-selection/TASK.md", package.collect(ROOT))
+        self.assertIn("  day-admission:", manifest)
+        self.assertIn("  day-reconciliation:", manifest)
+        collected = package.collect(ROOT)
+        self.assertIn("tasks/day-admission/TASK.md", collected)
+        self.assertIn("tasks/day-reconciliation/TASK.md", collected)
 
 
 if __name__ == "__main__":
