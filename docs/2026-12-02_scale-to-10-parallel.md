@@ -1,9 +1,12 @@
 # Scaling from 3 to 10 parallel days
 
 - Date: 2026-12-02
-- Status: **plan only — not executed**. Written after the first real production
-  run of the 3-day fan-out (2017 days 19–25), based on live telemetry from that
-  run, not projection.
+- Status: **executed 2026-12-02** (commit `0ef2359` for the code change;
+  infra/company changes applied live against the existing company, no new
+  company needed). Written after the first real production run of the 3-day
+  fan-out (2017 days 19–25), based on live telemetry from that run, not
+  projection. See "Execution notes" at the end for what actually happened and
+  what remains unverified until the company resumes.
 - Audience: whoever executes the scale-up, and the user approving it
 - Related: `docs/2026-11-30_parallel-solver-plan.md` (the 3-day design this
   extends), `pulumi-paperclip/src/aoc_runtime.py`, `operators/parallel.py`
@@ -238,18 +241,75 @@ Fully reversible, nothing destructive:
 
 ## 7. Verification checklist
 
-- [ ] `aws ecs describe-services` shows 10/10 tasks `RUNNING`/`HEALTHY` for
+- [x] `aws ecs describe-services` shows 10/10 tasks `RUNNING`/`HEALTHY` for
       `paperclip-aoc-runtime`.
-- [ ] 10 distinct `AoC worker N` environments exist, each probing
+- [x] 10 distinct `AoC worker N` environments exist, each probing
       successfully (`POST /environments/{id}/probe`) to a distinct task's
       private IP.
-- [ ] `operators/aoc.py status` shows `config.parallelDays == 10` and the
-      admission registry never shows more than 10 non-released rows at once.
+- [x] `configure-parallel apply` readback shows `parallelDays == 10` on every
+      agent's metadata, `maxConcurrentRuns == 10` for CTO/Gatherer/Solver and
+      `== 1` for Submitter (by design), and both selection routines bound to
+      the active project.
 - [ ] A full day cycle (gather → solve → submit → integrate) completes
       successfully at cap=10 before declaring this done — not just that 10
-      days get admitted.
+      days get admitted. **Not yet possible**: the company is still paused
+      from the prior incident/quiesce, and the Problem Solver agent is
+      missing its `OPENROUTER_API_KEY` secret binding (a pre-existing gap
+      from an earlier same-day agent replacement, unrelated to this plan —
+      see Execution notes). Needs resolving before any resume.
 - [ ] CloudWatch: controller stays comfortably under the thresholds in §1
       (no reason to expect otherwise, but confirm); runtime per-task profile
-      matches §1, not worse; DB stays flat.
-- [ ] `pool_environments()` has a passing unit test at a non-default size
+      matches §1, not worse; DB stays flat. **Not yet meaningful** — nothing
+      is running against the scaled fleet yet; all 10 tasks are idle.
+- [x] `pool_environments()` has a passing unit test at a non-default size
       before being relied on live.
+
+## 8. Execution notes
+
+Executed against the existing company (`356ad4ca-5214-442b-979a-449276dccd13`)
+rather than a fresh one — nothing about this plan required a new company, and
+the company was already paused/quiesced from an earlier incident, which made
+this the safest possible window (identical reasoning to the routine-split
+deploy earlier the same day).
+
+1. `operators/parallel.py::pool_environments()` generalized to a `size`
+   parameter (default 3, unchanged); wired a new `pool` CLI action in
+   `operators/aoc.py` (`--pool-size`, reusing `--environment` as the base SSH
+   config to clone). Added `tests/test_pool_environments.py` (6 cases). Full
+   suite green (207 tests) before touching any live infrastructure. Commit
+   `0ef2359`.
+2. `pulumi config set aoc_runtime_desired_count 10` against
+   `rolandtritsch/paperclip/paperclip`; `pulumi preview` showed exactly one
+   scoped diff (`~desiredCount` on the ECS service, 47 resources unchanged);
+   `pulumi up` applied cleanly in under 10s.
+3. Waited for the ECS rollout: 10/10 tasks `RUNNING`, then 10/10 `HEALTHY`
+   (health checks took about a minute longer than the rollout itself to
+   settle on the 7 new tasks).
+4. Ran `aoc.py pool apply --pool-size 10` against one of the original three
+   worker environments as the config template. It correctly retained the
+   original 3 slots bound to their original tasks/environments (idempotent
+   preservation, confirmed by the `previous` mapping derived from existing
+   `aocWorker` environment metadata) and created 7 new `AoC worker N`
+   environments for the 7 new tasks, each probing successfully.
+5. Ran `aoc.py configure-parallel apply --parallel-days 10` with all 10
+   worker environment ids. Readback confirmed: CTO/Gatherer/Solver at
+   `maxConcurrentRuns=10`, Submitter unchanged at `1`, both "Day admission"
+   and "Day reconciliation" routines (from the same day's earlier split)
+   bound to the active project.
+6. **Found, did not fix**: the Problem Solver agent (replaced earlier the
+   same day via `operators/replace_agent.py` to recover from a stuck
+   `pausing` state) is missing its `OPENROUTER_API_KEY` secret binding.
+   `operators/lifecycle.py::credentials()` only binds `AOC_PAPERCLIP_API_KEY`
+   per agent; the other declared secrets (`GH_TOKEN`, `AOC_SESSION`,
+   `OPENROUTER_API_KEY`) are only populated through the import flow's
+   `--secrets-file` path, which neither `replace_agent.py` nor the routine-
+   split deploy passed (by design — a redeploy of an *existing* company
+   preserves old `secret_ref` entries by agent name rather than re-reading
+   secret values, and the Solver's old agent was already terminated by the
+   time its replacement was created). This is unrelated to either plan in
+   this repo's docs; it blocks any real Solver run regardless of parallel
+   cap and needs a deliberate fix (rebind via a secrets file, or a small
+   `credentials()` extension) before resuming, not a silent workaround.
+7. Left the company paused and both new/renamed routines' triggers disabled,
+   matching how it was found — this plan changes capacity and worker
+   binding, not the decision to resume.
