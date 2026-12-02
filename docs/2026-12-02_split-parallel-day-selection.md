@@ -1,7 +1,12 @@
 # Splitting "Parallel day selection" out of double-duty
 
-Status: plan only, not executed. Written after an operator incident on
-2026-12-02 during a routine overnight-run pause; see Incident below.
+Status: **executed 2026-12-02** (Option 1, commit `503e22a`). Written after an
+operator incident earlier the same day during a routine overnight-run pause;
+see Incident below. The live company now has two routines, "Day admission"
+and "Day reconciliation"; the original "Parallel day selection" routine was
+archived (not deleted) by the deploy. See `AGENTS.md`'s "Deployment and
+operations lessons" section for the operator-facing summary of the new
+two-lever pause procedure.
 
 ## Incident
 
@@ -144,19 +149,46 @@ work — splitting the routine first makes a later reactive-admission change
 strictly easier, since "day admission" would already be isolated into its
 own routine body rather than interleaved with reconciliation prose.
 
-## Rollout (when executed)
+## Rollout (as executed)
 
-1. Add the second routine via the Paperclip API (same company, same CTO
-   assignee, same cron trigger pattern); do not touch the existing routine
-   yet.
-2. Split the existing routine's description text along the
-   admission/reconciliation seam; assign the admission half to the new
-   routine, strip it from the old one (which becomes "Day reconciliation").
-3. Update `operators/parallel.py::configure()` and
-   `operators/lifecycle.py::activate()`/`archive()` for two routines.
-4. Dry-run against the current company with both triggers enabled for a
-   few cycles; confirm admission and reconciliation each still produce the
-   same outcomes as the monolithic routine did.
-5. Document the new two-lever pause procedure (disable admission only, to
-   drain in flight; disable both, to fully quiesce) in place of the
-   single-lever one currently assumed by the AGENTS.md recovery playbook.
+The routine/task definitions turned out to be declarative, packaged, and
+redeployed via `operators/aoc.py deploy` (`tasks/<slug>/TASK.md` +
+`.paperclip.yaml`'s `routines:` map), not a one-off live API edit -- so the
+actual rollout went through the package system rather than a direct
+API-first add:
+
+1. Renamed `tasks/parallel-selection/` to `tasks/day-reconciliation/`,
+   trimmed its body to reconciliation-only prose; added new
+   `tasks/day-admission/` with admission-only prose. Added a second entry
+   under `.paperclip.yaml`'s `routines:` map.
+2. Generalized `operators/package.py` (`collect()`/`validate_preview()`) to
+   discover routine slugs from `.paperclip.yaml` and expect exactly as many
+   routines in a preview as there are `tasks/*/TASK.md` files, instead of a
+   hardcoded parallel-vs-daily single-task switch.
+3. Generalized `operators/company.py::sync_routine()` to reconcile N
+   routines by title (read from each task's frontmatter) and archive any
+   previously-known selection title the current package no longer produces
+   -- this is what cleanly archived the old "Parallel day selection" routine
+   on first deploy, rather than orphaning it.
+4. Updated `operators/parallel.py::configure()` (now requires exactly two
+   non-archived routines) and `operators/lifecycle.py::activate()` (now
+   activates every non-archived routine, not just the first).
+5. Added `tests/test_sync_routine.py` and extended
+   `tests/test_import_preview.py` for the two-routine case; full suite
+   (201 tests) green before deploying.
+6. Deployed live (`aoc.py deploy plan` + `apply`) against the paused
+   company -- the safest possible window, since all four agents and both
+   new triggers land paused/disabled by deploy's own `quiesce()` regardless.
+   Verified directly via the API: "Parallel day selection" archived,
+   "Day admission" and "Day reconciliation" created, both paused/disabled,
+   both assigned to the CTO, correct description text on each.
+7. Documented the new two-lever pause procedure in `AGENTS.md`'s
+   "Deployment and operations lessons" section, replacing the single-lever
+   assumption the recovery playbook previously relied on.
+
+Not yet done: a live dry-run of both triggers actually enabled end-to-end
+(the company remains paused from the preceding incident). The first time
+either trigger is re-enabled, confirm admission alone can admit a day
+without touching reconciliation state, and reconciliation alone can resolve
+a blocked day without admitting a new one -- the two things that were
+impossible to verify independently under the old single routine.

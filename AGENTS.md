@@ -177,6 +177,26 @@ These are historical findings, not a fresh audit of the deployed company.
   Historical reports describe earlier settings. Verify the imported trigger,
   timezone, assignee, enabled state, and next run; malformed YAML indentation
   once silently dropped triggers. Do not restore old polling from an old report.
+  **Superseded for the live parallel company** by the next entry: selection is
+  now two routines, not one.
+- **Admission and reconciliation are two separate routines/triggers (since
+  2026-12-02).** The original single "Parallel day selection" routine did new-day
+  admission *and* in-flight retry/escalation decisions in one occurrence,
+  on one trigger. Disabling that one trigger to stop new admissions also froze
+  reconciliation of already-admitted days stuck `blocked` -- there was no way
+  to drain in-flight work without the engine that drives it, nor a way to stop
+  new admissions without halting that same engine. Fixed per
+  `docs/2026-12-02_split-parallel-day-selection.md`: **"Day admission"** only
+  creates new day controls into free capacity; **"Day reconciliation"** only
+  resumes/retries/escalates already-admitted days and never admits one. To
+  pause cleanly now: disable the Day admission trigger first and wait for
+  reconciliation to drain every day to a terminal state (it keeps running);
+  disable the Day reconciliation trigger only once nothing is left in flight.
+  To fully stop, disable both. `operators/parallel.py::configure()` now
+  requires exactly two non-archived selection routines; `sync_routine()` in
+  `operators/company.py` archives (never deletes) any routine whose title a
+  deploy no longer produces, so an old single-routine company migrates to the
+  split cleanly on its next `aoc.py deploy`.
 - **Keep calendar policy in one tested place.** The package covers 2015–2024
   with 25 days each and 2025 with 12: 262 days/524 parts. Preserve part1→part2,
   day rollover, year rollover, and terminal completion without inventing 2026
