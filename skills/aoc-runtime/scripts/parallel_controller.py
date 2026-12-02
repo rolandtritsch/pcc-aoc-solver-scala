@@ -51,7 +51,9 @@ class ParallelController:
             body['executionWorkspaceSettings']['environmentId'] = spec['environmentId']
         return self.api.request('POST',f'/companies/{self.company}/issues',body)
 
-    def tick(self, task):
+    def _reconcile_phase(self):
+        """Resume/advance every already-admitted day; batch ready integrations.
+        Never admits a new day -- that is _admit_phase's job, not this one's."""
         self.repo.assert_owner()
         rows = self.store.snapshot()
         projected=self.api.request('GET',f'/companies/{self.company}/issues?status=backlog,todo,in_progress,blocked,in_review&limit=1000')
@@ -67,10 +69,12 @@ class ParallelController:
             if reservation['controlId'] is None:
                 self.store.bind_control(key,spec['attemptId'],control['id'])
         rows = self.store.snapshot()
+        advanced=[]
         for key,row in rows.items():
             if row['owner'] != self.owner or row['phase']=='released': continue
             if row.get('controlId'):
                 self.advance(row['controlId'])
+                advanced.append(key)
         ready=[]
         for row in self.store.snapshot().values():
             if row['owner']!=self.owner or row['phase']=='released' or not row.get('controlId'):continue
@@ -78,12 +82,20 @@ class ParallelController:
             state,_=self.api.document(control['id'],'state')
             if state and state.get('phase') in ('integrating','integrated'):
                 ready.append((control['id'],assignment(control),state))
+        integrated=False
         if ready and not any(': integrate' in row['title'] for row in projected):
             batch_key=digest([(control,state['inputCommit'],state.get('integrationAttempts',0)) for control,_,state in ready])
             first=ready[0][1]
             integration_spec={**first,'stage':'integrate','attemptId':batch_key,'attempt':0,
                               'controls':[control for control,_,_ in ready]}
             self.create(integration_spec)
+            integrated=True
+        return advanced,integrated
+
+    def _admit_phase(self):
+        """Create a new day control for every free capacity slot. Never
+        touches an already-admitted day's state -- that is _reconcile_phase's
+        job, not this one's."""
         self.repo.sync()
         progress = load_progress(self.repo,self.site.account)
         base = git(self.repo.path,'rev-parse','HEAD')
@@ -102,6 +114,31 @@ class ParallelController:
             self.store.bind_control(key,reservation['attemptId'],control['id'])
             self.advance(control['id'])
             selected.append(key)
+        return selected
+
+    def reconcile(self, task):
+        """Day reconciliation routine entry point: resume/advance existing
+        days only. Shares no lock or deterministic work with admit()."""
+        advanced,integrated=self._reconcile_phase()
+        result={'outcome':'reconciled','days':advanced,'integrationBatchCreated':integrated}
+        self.api.put_document(task,'decision',result)
+        self.api.finish(task,self.agent,self.company)
+        return result
+
+    def admit(self, task):
+        """Day admission routine entry point: fill free capacity only.
+        Shares no lock or deterministic work with reconcile()."""
+        selected=self._admit_phase()
+        result={'outcome':'dispatched','days':selected,'occupied':sum(r['phase']!='released' for r in self.store.snapshot().values())}
+        self.api.put_document(task,'decision',result)
+        self.api.finish(task,self.agent,self.company)
+        return result
+
+    def tick(self, task):
+        """Legacy combined entry point, preserved for the single-routine
+        'Parallel day selection' / serial 'daily-selection' modes."""
+        self._reconcile_phase()
+        selected=self._admit_phase()
         result={'outcome':'dispatched','days':selected,'occupied':sum(r['phase']!='released' for r in self.store.snapshot().values())}
         self.api.put_document(task,'decision',result)
         self.api.finish(task,self.agent,self.company)

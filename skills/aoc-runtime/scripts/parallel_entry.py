@@ -54,8 +54,14 @@ def run(args, context):
     run_id=prepare_environment()
     role=os.environ['AOC_ROLE']
     if role=='cto':
-        name=('control-'+task) if spec else ('scheduler-'+owner['generation'])
-        lock_name=task if spec else 'scheduler'
+        # Day admission and Day reconciliation are independent routines, each
+        # with its own lock and its own checkout -- they must never share
+        # either, or running both concurrently just serializes them on one
+        # shared resource instead of actually decoupling their work.
+        routine_suffix={'Day admission':'admit','Day reconciliation':'reconcile'}.get(row.get('title'),'')
+        scheduler_tag='scheduler'+(('-'+routine_suffix) if routine_suffix else '')
+        name=('control-'+task) if spec else (scheduler_tag+'-'+owner['generation'])
+        lock_name=task if spec else scheduler_tag
         try:
             with named_lock(root/'coordination',lock_name+'-invocation'):
                 repo=Repository.prepare(root,name,owner)
@@ -68,6 +74,10 @@ def run(args, context):
                 elif spec:
                     result=controller.advance(task)
                     api.put_document(task,'decision',result)
+                elif routine_suffix=='admit':
+                    result=controller.admit(task)
+                elif routine_suffix=='reconcile':
+                    result=controller.reconcile(task)
                 else:
                     result=controller.tick(task)
         except LockContention:
