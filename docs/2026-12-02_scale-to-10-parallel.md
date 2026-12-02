@@ -252,11 +252,11 @@ Fully reversible, nothing destructive:
       the active project.
 - [ ] A full day cycle (gather → solve → submit → integrate) completes
       successfully at cap=10 before declaring this done — not just that 10
-      days get admitted. **Not yet possible**: the company is still paused
-      from the prior incident/quiesce, and the Problem Solver agent is
-      missing its `OPENROUTER_API_KEY` secret binding (a pre-existing gap
-      from an earlier same-day agent replacement, unrelated to this plan —
-      see Execution notes). Needs resolving before any resume.
+      days get admitted. **Not yet done**: the company is still paused by
+      design (see Execution notes step 8). The one blocker that would have
+      prevented this on resume — the Solver's missing `OPENROUTER_API_KEY`
+      binding — is now fixed and confirmed via a passing `aoc.py bind
+      verify`; this item just needs an actual resume to exercise.
 - [ ] CloudWatch: controller stays comfortably under the thresholds in §1
       (no reason to expect otherwise, but confirm); runtime per-task profile
       matches §1, not worse; DB stays flat. **Not yet meaningful** — nothing
@@ -296,20 +296,28 @@ deploy earlier the same day).
    `maxConcurrentRuns=10`, Submitter unchanged at `1`, both "Day admission"
    and "Day reconciliation" routines (from the same day's earlier split)
    bound to the active project.
-6. **Found, did not fix**: the Problem Solver agent (replaced earlier the
-   same day via `operators/replace_agent.py` to recover from a stuck
-   `pausing` state) is missing its `OPENROUTER_API_KEY` secret binding.
+6. **Found and fixed**: the Problem Solver agent (replaced earlier the same
+   day via `operators/replace_agent.py` to recover from a stuck `pausing`
+   state) was missing its `OPENROUTER_API_KEY` secret binding.
    `operators/lifecycle.py::credentials()` only binds `AOC_PAPERCLIP_API_KEY`
    per agent; the other declared secrets (`GH_TOKEN`, `AOC_SESSION`,
-   `OPENROUTER_API_KEY`) are only populated through the import flow's
-   `--secrets-file` path, which neither `replace_agent.py` nor the routine-
-   split deploy passed (by design — a redeploy of an *existing* company
-   preserves old `secret_ref` entries by agent name rather than re-reading
-   secret values, and the Solver's old agent was already terminated by the
-   time its replacement was created). This is unrelated to either plan in
-   this repo's docs; it blocks any real Solver run regardless of parallel
-   cap and needs a deliberate fix (rebind via a secrets file, or a small
-   `credentials()` extension) before resuming, not a silent workaround.
-7. Left the company paused and both new/renamed routines' triggers disabled,
-   matching how it was found — this plan changes capacity and worker
-   binding, not the decision to resume.
+   `OPENROUTER_API_KEY`) are normally only populated through the import
+   flow's `--secrets-file` path, which neither `replace_agent.py` nor the
+   routine-split deploy passed. The underlying `OPENROUTER_API_KEY` secret
+   object still existed company-wide from the original import (just no
+   longer referenced by the Solver's post-replacement env), so the fix was a
+   direct, narrow live PATCH re-adding that existing `secret_ref` to the
+   Solver's `adapterConfig.env` — no new secret material needed, no secrets
+   file touched.
+7. Re-running `aoc.py bind verify` to confirm the fix surfaced a second,
+   unrelated regression: `operators/company.py::verify()` still hardcoded
+   "exactly one routine" and a title check tied to the old single-routine
+   names, missed when the routine split (this same day, commit `503e22a`)
+   generalized every *other* routine-count check in the codebase. Fixed
+   (commit `e605814`) to accept either the legacy single routine or the new
+   admission/reconciliation pair; added `tests/test_sync_routine.py` cases
+   for the two-routine `verify()` path (4 new tests, 211 total passing).
+   `bind verify` now passes end-to-end against the live company.
+8. Left the company paused and both routines' triggers disabled, matching
+   how it was found — this plan changes capacity, worker binding, and
+   credential wiring, not the decision to resume.
