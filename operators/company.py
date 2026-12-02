@@ -151,13 +151,25 @@ def verify(api, company):
     if len(agents) != 4 or {a["name"] for a in agents} != set(NAMES.values()):
         raise Blocked("Imported roster mismatch")
     routines = [r for r in state["routines"] if r["status"] != "archived"]
-    if len(routines) != 1:
-        raise Blocked("Expected exactly one routine")
-    routine = api.request("GET", "/routines/" + routines[0]["id"])
-    triggers = routine.get("triggers", [])
-    cron = "* * * * *" if routine.get("title") == "Parallel day selection" else "0 * * * *"
-    if len(triggers) != 1 or triggers[0].get("cronExpression") != cron or triggers[0].get("timezone") != "UTC":
-        raise Blocked("Daily trigger is missing or malformed")
+    if len(routines) == 1:
+        routine = api.request("GET", "/routines/" + routines[0]["id"])
+        triggers = routine.get("triggers", [])
+        cron = "* * * * *" if routine.get("title") == "Parallel day selection" else "0 * * * *"
+        if len(triggers) != 1 or triggers[0].get("cronExpression") != cron or triggers[0].get("timezone") != "UTC":
+            raise Blocked("Daily trigger is missing or malformed")
+        schedule = cron + " UTC"
+    elif len(routines) == 2:
+        if {r["title"] for r in routines} != {"Day admission", "Day reconciliation"}:
+            raise Blocked("Unexpected pair of selection routines")
+        for row in routines:
+            routine = api.request("GET", "/routines/" + row["id"])
+            triggers = routine.get("triggers", [])
+            if (len(triggers) != 1 or triggers[0].get("cronExpression") != "* * * * *"
+                    or triggers[0].get("timezone") != "UTC"):
+                raise Blocked("Daily trigger is missing or malformed")
+        schedule = "* * * * * UTC (admission + reconciliation)"
+    else:
+        raise Blocked("Expected one or two selection routines")
     for agent in agents:
         config = api.request("GET", "/agents/" + agent["id"] + "/configuration")
         if not config.get("defaultEnvironmentId"):
@@ -179,7 +191,7 @@ def verify(api, company):
             raise Blocked("Missing site account credential")
         if agent["name"] == "Problem Solver" and not env.get("OPENROUTER_API_KEY"):
             raise Blocked("Solver model credential is not bound")
-    return {"company": company, "roles": 4, "schedule": cron + " UTC", "paused": True,
+    return {"company": company, "roles": 4, "schedule": schedule, "paused": True,
             "runtimeQualification": "required: probe, release hashes, authenticated Git, template tests"}
 
 

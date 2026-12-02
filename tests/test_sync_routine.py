@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "operators"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills/aoc-runtime/scripts"))
-from company import sync_routine
+from company import sync_routine, verify, NAMES
 from common import Blocked
 
 ADMISSION = "tasks/day-admission/TASK.md"
@@ -86,6 +86,63 @@ class SyncRoutineTests(unittest.TestCase):
         self.assertIn("old1", result["routines"])
         self.assertEqual(api.routines["old2"]["status"], "archived")
         self.assertEqual(result["duplicatesArchived"], 1)
+
+
+def agent_config(key):
+    env = {"GH_TOKEN": {"type": "secret_ref", "secretId": "gh"}, "AOC_RELEASE": {"type": "plain", "value": "r"},
+        "AOC_ACCOUNT": {"type": "plain", "value": "a"}, "AOC_PAPERCLIP_API_KEY": {"type": "secret_ref", "secretId": key}}
+    if NAMES[key] != "Problem Solver":
+        env["AOC_SESSION"] = {"type": "secret_ref", "secretId": "session"}
+    else:
+        env["OPENROUTER_API_KEY"] = {"type": "secret_ref", "secretId": "model"}
+    return {"defaultEnvironmentId": "env", "runtimeConfig": {"heartbeat": {"enabled": False}},
+        "adapterConfig": {"env": env}}
+
+
+class VerifyTwoRoutineTests(unittest.TestCase):
+    def setUp(self):
+        self.agents = [{"id": key, "name": name, "status": "paused"} for key, name in NAMES.items()]
+        self.configs = {key: agent_config(key) for key in NAMES}
+        self.routines = [
+            {"id": "admission", "title": "Day admission", "status": "paused",
+                "triggers": [{"cronExpression": "* * * * *", "timezone": "UTC", "enabled": False}]},
+            {"id": "reconciliation", "title": "Day reconciliation", "status": "paused",
+                "triggers": [{"cronExpression": "* * * * *", "timezone": "UTC", "enabled": False}]},
+        ]
+
+    def request(self, method, path, body=None):
+        if path == "/companies/company":
+            return {"id": "company"}
+        if path == "/companies/company/agents":
+            return self.agents
+        if path == "/companies/company/live-runs":
+            return []
+        if path == "/companies/company/routines":
+            return self.routines
+        if path.startswith("/routines/"):
+            return next(r for r in self.routines if r["id"] == path.split("/")[2])
+        if path.startswith("/agents/"):
+            return self.configs[path.split("/")[2]]
+        raise AssertionError(f"unexpected call {method} {path}")
+
+    def test_two_correctly_titled_per_minute_routines_pass(self):
+        verify(self, "company")
+
+    def test_wrong_title_pair_blocks(self):
+        self.routines[1]["title"] = "Parallel day selection"
+        with self.assertRaises(Blocked):
+            verify(self, "company")
+
+    def test_three_routines_blocks(self):
+        self.routines.append({"id": "extra", "title": "Day admission", "status": "paused",
+            "triggers": [{"cronExpression": "* * * * *", "timezone": "UTC", "enabled": False}]})
+        with self.assertRaises(Blocked):
+            verify(self, "company")
+
+    def test_missing_solver_model_credential_blocks(self):
+        del self.configs["problem-solver"]["adapterConfig"]["env"]["OPENROUTER_API_KEY"]
+        with self.assertRaises(Blocked):
+            verify(self, "company")
 
 
 if __name__ == "__main__":
