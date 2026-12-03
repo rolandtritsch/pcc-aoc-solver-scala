@@ -184,3 +184,36 @@ def cleanup_run_sbt(run_id, server_dir):
                 os.kill(int(path.name), signal.SIGTERM)
         except (OSError, ValueError):
             continue
+
+
+def cleanup_stale_sbt(current_run_id):
+    """Stop any OTHER run's detached sbt JVM still alive on this host.
+
+    A normal run cleans up its own sbt server via cleanup_run_sbt() on exit,
+    but that never fires if the parent process itself is killed abruptly
+    (e.g. an OpenCode crash) mid-build -- the orphan then lingers until its
+    own idle timeout, and if this environment gets reassigned to a
+    different day before that timeout, the orphan's stale compile state can
+    corrupt the new build's semanticdb output for whichever files it was
+    last touching. Admission already guarantees exclusive ownership of this
+    environment to current_run_id, so any other run's sbt JVM found here is
+    by definition abandoned, not concurrently active -- safe to kill.
+    """
+    if not current_run_id:
+        return
+    for path in Path('/proc').iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            if path.stat().st_uid != os.getuid():
+                continue
+            env = dict(item.split(b'=', 1) for item in (path / 'environ').read_bytes().split(b'\0') if b'=' in item)
+            cmd = (path / 'cmdline').read_bytes()
+            run = env.get(b'PAPERCLIP_RUN_ID')
+            server_dir = env.get(b'SBT_GLOBAL_SERVER_DIR', b'')
+            if (run and run != current_run_id.encode()
+                    and server_dir.startswith(b'/tmp/aoc-sbt-')
+                    and b'sbt' in cmd and (path / 'comm').read_text().strip() == 'java'):
+                os.kill(int(path.name), signal.SIGTERM)
+        except (OSError, ValueError):
+            continue

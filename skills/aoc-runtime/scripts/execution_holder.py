@@ -4,7 +4,7 @@ import signal
 import threading
 
 from admission import Admission
-from common import Blocked, cleanup_run_sbt
+from common import Blocked, cleanup_run_sbt, cleanup_stale_sbt
 
 
 class Holder:
@@ -17,6 +17,12 @@ class Holder:
 
     def __enter__(self):
         self.fence = self.store.claim(self.key, self.attempt, self.run)
+        # Admission just granted exclusive ownership of this environment --
+        # any OTHER run's sbt JVM still alive here is an orphan left behind
+        # by a prior run that was killed abruptly (e.g. an OpenCode crash)
+        # before it could clean up after itself. Kill it before it can
+        # corrupt this run's build.
+        cleanup_stale_sbt(self.run)
         self.thread = threading.Thread(target=self._renew, daemon=True)
         self.thread.start()
         return self
