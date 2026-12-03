@@ -6,10 +6,20 @@ from publication import check_answer, check_full_suite, check_tests, lint_comman
 from repository import Repository, load_progress
 
 
-def validate_candidate(repo, spec, state):
+def validate_candidate(repo, spec, state, main_tip):
     tip=git(repo.path,'rev-parse','FETCH_HEAD')
     git(repo.path,'merge-base','--is-ancestor',spec['baseCommit'],tip)
-    changed=git(repo.path,'diff','--name-only',spec['baseCommit'],tip).splitlines()
+    # spec['baseCommit'] is the day's admission-time base, immutable forever --
+    # a day that takes many retries across hours naturally sees main advance
+    # far past it via OTHER days' own legitimate integrations (each of which
+    # touches .aoc/progress.json). Diffing from that stale base would flag
+    # that ambient drift as this branch's own "ownership tampering", even
+    # though it never touched those files. The branch's own unique commits
+    # start at its actual divergence point from current main, not admission
+    # time -- merge-base(tip, main_tip) finds that correctly regardless of
+    # how long ago baseCommit was set.
+    trunk_point=git(repo.path,'merge-base',tip,main_tip)
+    changed=git(repo.path,'diff','--name-only',trunk_point,tip).splitlines()
     if any(n.startswith('.aoc/') for n in changed):
         raise Blocked('Day branch modified ownership/progress')
     for part,result in state['parts'].items():
@@ -39,7 +49,7 @@ def integrate(api, root, owner, agent, account, ready):
         tips=[]
         for control,spec,state in ready:
             git(main.path,'fetch','origin',spec['branch'])
-            tip=validate_candidate(main,spec,state)
+            tip=validate_candidate(main,spec,state,expected)
             tips.append((control,spec,state,tip))
         # Recovery is keyed by the persisted journal, even when main advanced
         # after a successful push and the API projection was interrupted.

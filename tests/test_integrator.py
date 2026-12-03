@@ -111,5 +111,43 @@ class IntegrationTests(unittest.TestCase):
         with self.assertRaises(Blocked):self.run_batch()
         self.assertEqual(self.remote_head(),self.base)
 
+    def test_stale_base_commit_does_not_block_a_day_that_never_touched_aoc(self):
+        # Regression for 2026-12-03: a day that takes many retries across
+        # hours can have its branch recreated from a LATER main than its own
+        # admission-time baseCommit (e.g. after a gather-stage fix rebases it
+        # onto current main) -- so the branch's real history legitimately
+        # includes other days' own .aoc/progress.json updates that landed
+        # between the stale baseCommit and that later point, even though
+        # THIS day's own commits never touch .aoc/. Diffing from the stale
+        # baseCommit instead of the actual divergence point from main used
+        # to misreport that ambient drift as this day's own tampering.
+        git(self.seed,'checkout','main');git(self.seed,'pull','-q','origin','main')
+        write_json(self.seed/'.aoc/progress.json',{'schema':1,'account':'account','parts':{'2018/02/1':{'outcome':'accepted'}}})
+        git(self.seed,'add','.');git(self.seed,'commit','-qm','Record verified parallel AoC completion')
+        git(self.seed,'push','-q','origin','main')
+        subprocess.run(['git','--git-dir',str(self.remote),'symbolic-ref','HEAD','refs/heads/main'],check=True)
+        later_main=git(self.seed,'rev-parse','HEAD')
+        git(self.seed,'checkout','-B','day01','main')
+        source=self.seed/'2018/src/main/scala/aoc2018/day01/Part1.scala'
+        source.parent.mkdir(parents=True,exist_ok=True)
+        source.write_text('val fixture = 1\n')
+        git(self.seed,'add','.');git(self.seed,'commit','-qm','Candidate')
+        git(self.seed,'push','-qf','origin','day01')
+        self.tip=git(self.seed,'rev-parse','HEAD')
+        self.spec['baseCommit']=self.base  # stays stale: predates later_main
+        receipt=self.state['parts']['1']['receipt']
+        receipt['commit']=self.tip
+        receipt['files']={str(source.relative_to(self.seed)):digest(source.read_bytes())}
+        self.state['parts']['2']['receipt']=dict(receipt,part=2,answer='2')
+        self.assertNotEqual(self.base,later_main)
+        self.assertEqual(self.run_batch(),['control'])
+
+    def test_a_day_branch_that_actually_modified_aoc_is_still_rejected(self):
+        git(self.seed,'checkout','day01')
+        write_json(self.seed/'.aoc/progress.json',{'schema':1,'account':'account','parts':{'2018/01/1':{'outcome':'accepted'}}})
+        git(self.seed,'add','.');git(self.seed,'commit','-qm','Tampered')
+        git(self.seed,'push','-q','origin','day01')
+        with self.assertRaisesRegex(Blocked,'ownership/progress'):self.run_batch()
+
 
 integrator_command=integrator.command
