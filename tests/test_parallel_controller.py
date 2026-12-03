@@ -65,8 +65,9 @@ class ParallelControllerTests(unittest.TestCase):
         spec=assignment(c);spec['attemptId']=r['attemptId'];c['description']=json.dumps(spec)
         from common import Blocked
         with patch.object(self.ctl,'advance',side_effect=Blocked('stop after rebind')):
-            with self.assertRaisesRegex(Blocked,'stop after rebind'):self.ctl.tick('tick')
+            advanced,integrated,failures=self.ctl._reconcile_phase()
         self.assertEqual(self.ctl.store.snapshot()['2018/01']['controlId'],c['id'])
+        self.assertEqual(failures,{'2018/01':'stop after rebind'})
 
     def test_childless_control_self_heals_without_duplicate_first_child(self):
         c=self.control(1)
@@ -122,3 +123,27 @@ class ParallelControllerTests(unittest.TestCase):
         self.ctl.advance(c['id']);self.ctl.advance(c['id'])
         self.assertEqual(len(self.api.rows),2)
         self.assertEqual(self.api.docs[c['id'],'state']['phase'],'needs_operator')
+
+    def test_one_failing_control_does_not_starve_the_rest(self):
+        """Regression for 2026-12-03: an uncaught Blocked from one control's
+        advance() aborted the whole reconcile tick, silently starving every
+        day positioned after it in admission.json's iteration order. Day18/
+        Day20 sat unadvanced for 7+ hours because of exactly this."""
+        first=self.control(1);second=self.control(2)
+        self.ctl.repo=Mock(spec=["assert_owner"])
+        r1=self.ctl.store.reserve('2018/01','base','day1')
+        spec1=assignment(first);spec1['attemptId']=r1['attemptId'];first['description']=json.dumps(spec1)
+        self.ctl.store.bind_control('2018/01',r1['attemptId'],first['id'])
+        r2=self.ctl.store.reserve('2018/02','base','day2')
+        spec2=assignment(second);spec2['attemptId']=r2['attemptId'];second['description']=json.dumps(spec2)
+        self.ctl.store.bind_control('2018/02',r2['attemptId'],second['id'])
+        from common import Blocked
+        real_advance=self.ctl.advance
+        def fake_advance(control_id):
+            if control_id==first['id']:raise Blocked('Parallel result assignment mismatch')
+            return real_advance(control_id)
+        with patch.object(self.ctl,'advance',side_effect=fake_advance):
+            advanced,integrated,failures=self.ctl._reconcile_phase()
+        self.assertEqual(failures,{'2018/01':'Parallel result assignment mismatch'})
+        self.assertEqual(advanced,['2018/02'])
+        self.assertEqual(assignment(self.child(second['id']))['day'],2)

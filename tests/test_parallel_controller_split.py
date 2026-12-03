@@ -47,13 +47,14 @@ class SplitDispatchTests(unittest.TestCase):
         self.ctl = ParallelController(self.api, None, Site(), OWNER, "cto", self.tmp.name, "project")
 
     def test_reconcile_never_admits(self):
-        with patch.object(self.ctl, "_reconcile_phase", return_value=(["2018/01"], False)) as reconcile_phase, \
+        with patch.object(self.ctl, "_reconcile_phase", return_value=(["2018/01"], False, {})) as reconcile_phase, \
              patch.object(self.ctl, "_admit_phase") as admit_phase:
             result = self.ctl.reconcile("task")
         reconcile_phase.assert_called_once()
         admit_phase.assert_not_called()
         self.assertEqual(result["outcome"], "reconciled")
         self.assertEqual(result["days"], ["2018/01"])
+        self.assertEqual(result["failures"], {})
         self.assertEqual(self.api.finished, [("task", "cto", "company")])
 
     def test_admit_never_reconciles(self):
@@ -69,7 +70,7 @@ class SplitDispatchTests(unittest.TestCase):
 
     def test_legacy_tick_still_calls_both_phases_in_order(self):
         calls = []
-        with patch.object(self.ctl, "_reconcile_phase", side_effect=lambda: calls.append("reconcile") or ([], False)), \
+        with patch.object(self.ctl, "_reconcile_phase", side_effect=lambda: calls.append("reconcile") or ([], False, {})), \
              patch.object(self.ctl, "_admit_phase", side_effect=lambda: calls.append("admit") or []), \
              patch.object(self.ctl.store, "snapshot", return_value={}):
             self.ctl.tick("task")
@@ -77,7 +78,7 @@ class SplitDispatchTests(unittest.TestCase):
         self.assertEqual(self.api.finished, [("task", "cto", "company")])
 
     def test_reconcile_and_admit_each_finish_exactly_once(self):
-        with patch.object(self.ctl, "_reconcile_phase", return_value=([], False)), \
+        with patch.object(self.ctl, "_reconcile_phase", return_value=([], False, {})), \
              patch.object(self.ctl, "_admit_phase", return_value=[]), \
              patch.object(self.ctl.store, "snapshot", return_value={}):
             self.ctl.reconcile("task-a")

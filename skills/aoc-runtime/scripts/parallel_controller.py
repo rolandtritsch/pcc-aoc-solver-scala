@@ -70,10 +70,20 @@ class ParallelController:
                 self.store.bind_control(key,spec['attemptId'],control['id'])
         rows = self.store.snapshot()
         advanced=[]
+        failures={}
         for key,row in rows.items():
             if row['owner'] != self.owner or row['phase']=='released': continue
             if row.get('controlId'):
-                self.advance(row['controlId'])
+                # One control's failure (e.g. a transient create() idempotency
+                # mismatch) must never starve every day positioned after it in
+                # this dict's iteration order -- see the 2026-12-03 incident
+                # where Day18/Day20 sat unadvanced for 7+ hours because of
+                # exactly this.
+                try:
+                    self.advance(row['controlId'])
+                except (Blocked, LockContention) as error:
+                    failures[key]=str(error)
+                    continue
                 advanced.append(key)
         ready=[]
         for row in self.store.snapshot().values():
@@ -90,7 +100,7 @@ class ParallelController:
                               'controls':[control for control,_,_ in ready]}
             self.create(integration_spec)
             integrated=True
-        return advanced,integrated
+        return advanced,integrated,failures
 
     def _admit_phase(self):
         """Create a new day control for every free capacity slot. Never
@@ -119,8 +129,8 @@ class ParallelController:
     def reconcile(self, task):
         """Day reconciliation routine entry point: resume/advance existing
         days only. Shares no lock or deterministic work with admit()."""
-        advanced,integrated=self._reconcile_phase()
-        result={'outcome':'reconciled','days':advanced,'integrationBatchCreated':integrated}
+        advanced,integrated,failures=self._reconcile_phase()
+        result={'outcome':'reconciled','days':advanced,'integrationBatchCreated':integrated,'failures':failures}
         self.api.put_document(task,'decision',result)
         self.api.finish(task,self.agent,self.company)
         return result
