@@ -9,17 +9,18 @@ ORIGIN = "https://github.com/rolandtritsch/scala3-aoc.git"
 
 
 def check_whitespace(path):
-    # AoC grids can contain significant trailing spaces and empty rows. Check
-    # source normally, and data without rejecting those exact upstream bytes.
+    # AoC grids can contain significant trailing spaces, empty rows, and
+    # track/maze characters that happen to read as conflict markers (e.g. a
+    # run of 7+ '<' followed by whitespace in a 2018 Day13 mine-cart grid).
+    # `--check`'s conflict-marker scan has no core.whitespace opt-out, so data
+    # files skip `--check` entirely rather than reject those exact upstream
+    # bytes; source files are still checked normally.
     names = git(path, "diff", "--cached", "--name-only").splitlines()
     data = [n for n in names if re.fullmatch(
         r"[0-9]{4}/(?:problems/.*|src/(?:main|test)/resources/inputs/.*)", n)]
     source = [n for n in names if n not in data]
     if source:
         git(path, "diff", "--cached", "--check", "--", *source)
-    if data:
-        git(path, "-c", "core.whitespace=-blank-at-eol,-blank-at-eof",
-            "diff", "--cached", "--check", "--", *data)
 
 
 
