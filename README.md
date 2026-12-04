@@ -1,5 +1,9 @@
 # AoC Solver - Scala
 
+> **Hibernated as of 2026-12-04.** All AWS infrastructure has been torn down
+> and the live company retired; this is a records-only state. See
+> [the hibernation record][] for status, why, and how to restart.
+
 A four-role Paperclip company solving Advent of Code 2015–2025 in Scala 3.
 The CTO maintains three eligible days in flight within an explicitly configured
 year/day window. Parts remain sequential; the final day waits for every earlier
@@ -70,3 +74,4 @@ cover pool binding, qualification and recovery. Contributor checks are in
 [AGENTS.md]: AGENTS.md
 [DESIGN.md]: DESIGN.md
 [operations]: operators/OPERATIONS.md
+[the hibernation record]: docs/2026-12-04_hibernate-aoc-effort.md
